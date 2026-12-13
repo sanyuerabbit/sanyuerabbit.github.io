@@ -2097,18 +2097,19 @@ function renderSettingsView(container) {
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
-            '<span class="settings-row-label">Window Layout</span>' +
-            '<span class="settings-row-desc">Right Edge Drawer docks on the right screen edge; Wide Center opens centered.</span>' +
+            '<span class="settings-row-label">Window Dock &amp; Layout</span>' +
+            '<span class="settings-row-desc">Dock on either Left or Right edge (you can also drag the window to either edge to snap).</span>' +
           '</div>' +
           '<div class="action-group">' +
-            '<button type="button" class="btn btn-xs mono ' + (ds.layout !== 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'right\')">RIGHT EDGE</button>' +
+            '<button type="button" class="btn btn-xs mono ' + (ds.layout === 'left' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'left\')">LEFT EDGE</button>' +
+            '<button type="button" class="btn btn-xs mono ' + (ds.layout === 'right' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'right\')">RIGHT EDGE</button>' +
             '<button type="button" class="btn btn-xs mono ' + (ds.layout === 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'wide\')">WIDE CENTER</button>' +
           '</div>' +
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
             '<span class="settings-row-label">Edge Auto-Hide (QQ Style)</span>' +
-            '<span class="settings-row-desc">Tucks into a 5px crimson strip on the right edge; slides out when your mouse touches the edge.</span>' +
+            '<span class="settings-row-desc">Tucks into a 5px crimson strip on whichever side (Left or Right) you dock to; slides out on mouse hover.</span>' +
           '</div>' +
           '<button type="button" class="btn btn-xs mono ' + (ds.autoHide ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setAutoHide\', ' + (!ds.autoHide) + ')">' + (ds.autoHide ? 'ON' : 'OFF') + '</button>' +
         '</div>' +
