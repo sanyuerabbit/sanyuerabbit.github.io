@@ -283,6 +283,10 @@ function saveAndConnectTerminal() {
     showToast('Both API URL and API Token are required', false);
     return;
   }
+  if (apiUrl.indexOf('github.io') !== -1 || apiUrl.indexOf('script.google.com') === -1) {
+    showToast('Use your script.google.com/macros/s/.../exec API URL (not github.io)', false);
+    return;
+  }
   setLoading(true, 'TESTING CONNECTION...');
   saveConnConfig(apiUrl, apiToken);
   callRemoteApi('ping', [])
@@ -2021,6 +2025,10 @@ function saveSettingsApiConnection() {
   var apiToken = tokEl ? tokEl.value.trim() : '';
   if (!apiUrl || !apiToken) {
     showToast('Both API URL and API Token are required', false);
+    return;
+  }
+  if (apiUrl.indexOf('github.io') !== -1 || apiUrl.indexOf('script.google.com') === -1) {
+    showToast('Use your script.google.com/macros/s/.../exec API URL (not github.io)', false);
     return;
   }
   setLoading(true, 'TESTING CONNECTION...');

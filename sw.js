@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-butler-shell-v7.3';
+const CACHE_NAME = 'ai-butler-shell-v7.4';
 const SHELL_ASSETS = [
   './',
   './index.html',
