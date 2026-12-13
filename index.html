@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="bauhaus">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta id="metaThemeColor" name="theme-color" content="#f4f3ef" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="AI Butler" />
+  <title>AI Butler // Terminal v7.0</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <script>
+    /* Anti-flicker persistent theme & status-bar color restore before first paint */
+    (function () {
+      var bgMap = {
+        'bauhaus': '#f4f3ef',
+        'bauhaus-dark': '#232426',
+        'cobalt-light': '#eef3f8',
+        'cobalt': '#0c1624',
+        'classic': '#121318'
+      };
+      try {
+        var saved = localStorage.getItem('ai_butler_theme_v6');
+        var theme = bgMap[saved] ? saved : 'bauhaus';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', bgMap[theme]);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'bauhaus');
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SIDEBAR (Desktop >= 768px) / STICKY HEADER (Mobile < 768px) -->
+    <aside class="sidebar">
+      <div class="brand-block">
+        <div>
+          <div class="brand-title mono">
+            <span id="statusDot" class="status-dot"></span>
+            <span>AI BUTLER</span>
+          </div>
+          <div class="brand-sub mono">TERMINAL // v7.0 PWA</div>
+        </div>
+
+        <!-- Mobile Header Controls: API + THEME Popover + SYNC -->
+        <div class="mobile-header-actions">
+          <button id="mobileConnBtn" type="button" class="btn btn-xs mono" onclick="openConnectModal()">API</button>
+          <button id="mobileThemeToggle" type="button" class="btn btn-xs mono" commandfor="mobileThemePopover" command="toggle-popover">
+            <span class="status-dot" style="width:6px;height:6px;"></span>
+            <span>THEME</span>
+          </button>
+          <button id="mobileRefreshBtn" type="button" class="btn btn-xs mono" onclick="refreshAll()">SYNC</button>
+
+          <!-- Mobile Grouped Theme Popover (Native Top Layer + Light Dismiss) -->
+          <div id="mobileThemePopover" class="mobile-theme-popover" popover="auto"></div>
+        </div>
+      </div>
+
+      <!-- 5-MODULE NAVIGATION -->
+      <nav class="nav-list">
+        <button id="navOverview" class="nav-btn mono" onclick="switchTab('overview')">
+          <span>OVERVIEW</span>
+        </button>
+        <button id="navAlerts" class="nav-btn mono" onclick="switchTab('alerts')">
+          <span>ALERTS</span>
+          <span id="countAlerts" class="nav-count">0</span>
+        </button>
+        <button id="navInbox" class="nav-btn mono" onclick="switchTab('inbox')">
+          <span>INBOX</span>
+          <span id="countInbox" class="nav-count">0</span>
+        </button>
+        <button id="navBriefs" class="nav-btn mono" onclick="switchTab('briefs')">
+          <span>BRIEFS</span>
+          <span id="countBriefs" class="nav-count">0</span>
+        </button>
+        <button id="navSchedule" class="nav-btn mono" onclick="switchTab('schedule')">
+          <span>SCHEDULE</span>
+          <span id="countTasks" class="nav-count">0</span>
+        </button>
+      </nav>
+
+      <!-- COMPACT MINI CALENDAR WIDGET -->
+      <div id="sidebarCalendar" class="sidebar-cal"></div>
+
+      <!-- DESKTOP FOOTER: GROUPED COLOR-FAMILY THEME SWITCHER + API + SYNC -->
+      <div class="sidebar-footer">
+        <div id="desktopThemePanel"></div>
+        <div class="sidebar-conn-row mono">
+          <span id="connStatusPill" class="conn-pill">PREVIEW</span>
+          <button type="button" class="btn btn-xs mono" onclick="openConnectModal()">API CONFIG</button>
+        </div>
+        <div class="sidebar-meta mono">
+          <span>SYNC</span>
+          <span id="sideUpdated">--/--/---- --:--</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="viewTitle" class="view-title mono">OVERVIEW</h1>
+          <span id="statusText" class="status-text mono">READY</span>
+        </div>
+        <button id="refreshBtn" class="btn mono desktop-refresh-btn" onclick="refreshAll()">REFRESH</button>
+      </header>
+
+      <div id="connBanner"></div>
+
+      <div id="viewContainer">
+        <div class="empty-box mono">INITIALIZING TERMINAL...</div>
+      </div>
+    </main>
+  </div>
+
+  <!-- + NEW EVENT MODAL (Native Dialog + Light Dismiss) -->
+  <dialog id="eventModal" class="modal-dialog" closedby="any" aria-labelledby="eventModalTitle">
+    <div class="modal-box">
+      <div class="section-header" style="margin-bottom:12px;">
+        <h2 id="eventModalTitle" class="section-title mono">+ NEW CALENDAR EVENT</h2>
+        <button type="button" class="btn btn-xs mono" commandfor="eventModal" command="close">CLOSE</button>
+      </div>
+      <div class="form-grid">
+        <div class="form-field full">
+          <label class="field-label mono" for="evTitle">TITLE *</label>
+          <input id="evTitle" class="input" type="text" placeholder="Event title..." />
+        </div>
+        <div class="form-field">
+          <label class="field-label mono" for="evCalTarget">CALENDAR</label>
+          <select id="evCalTarget" class="select">
+            <option value="Work">Work</option>
+            <option value="Personal">Personal</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="field-label mono" for="evDate">DATE *</label>
+          <input id="evDate" class="input mono" type="date" />
+        </div>
+        <div class="form-field full">
+          <label class="checkbox-row">
+            <input id="evAllDay" type="checkbox" onchange="toggleEventTimeInputs()" />
+            <span>All-Day Event</span>
+          </label>
+        </div>
+        <div id="evTimeStartWrap" class="form-field">
+          <label class="field-label mono" for="evStartTime">START TIME</label>
+          <input id="evStartTime" class="input mono" type="time" value="09:00" />
+        </div>
+        <div id="evTimeEndWrap" class="form-field">
+          <label class="field-label mono" for="evEndTime">END TIME</label>
+          <input id="evEndTime" class="input mono" type="time" value="10:00" />
+        </div>
+        <div class="form-field full">
+          <label class="field-label mono" for="evLocation">LOCATION (OPTIONAL)</label>
+          <input id="evLocation" class="input" type="text" placeholder="Location or room..." />
+        </div>
+        <div class="form-field full">
+          <span class="field-label mono">CATEGORY COLOR</span>
+          <div id="eventColorPicker" class="color-picker"></div>
+        </div>
+      </div>
+      <div class="action-group" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-sm mono" commandfor="eventModal" command="close">CANCEL</button>
+        <button type="button" class="btn btn-sm btn-accent mono" onclick="submitNewEvent()">SAVE EVENT</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- API CONNECTION MODAL (Stored locally in this device's localStorage only) -->
+  <dialog id="connectModal" class="modal-dialog" closedby="any" aria-labelledby="connectModalTitle">
+    <div class="modal-box">
+      <div class="section-header" style="margin-bottom:12px;">
+        <h2 id="connectModalTitle" class="section-title mono">CONNECT TERMINAL API</h2>
+        <button type="button" class="btn btn-xs mono" commandfor="connectModal" command="close">CLOSE</button>
+      </div>
+      <p class="modal-hint">
+        Credentials are saved <strong>only in this device's browser storage</strong> and never stored in GitHub. Paste your Apps Script API URL and API Token once to link this device.
+      </p>
+      <div class="form-grid">
+        <div class="form-field full">
+          <label class="field-label mono" for="connApiUrl">APPS SCRIPT API URL *</label>
+          <input id="connApiUrl" class="input mono" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+        </div>
+        <div class="form-field full">
+          <label class="field-label mono" for="connApiToken">API TOKEN *</label>
+          <input id="connApiToken" class="input mono" type="password" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="action-group" style="justify-content:space-between;">
+        <button type="button" class="btn btn-sm btn-danger mono" onclick="disconnectTerminal()">DISCONNECT</button>
+        <div class="action-group">
+          <button type="button" class="btn btn-sm mono" commandfor="connectModal" command="close">CANCEL</button>
+          <button type="button" class="btn btn-sm btn-accent mono" onclick="saveAndConnectTerminal()">CONNECT &amp; SYNC</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- FLOATING TOAST -->
+  <div id="toastBar" class="toast mono" role="status" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button id="toastUndoBtn" class="btn btn-xs btn-accent mono" style="display:none;" onclick="undoLastBrief()">UNDO</button>
+  </div>
+
+  <!-- Conditional progressive-enhancement polyfills for older browsers -->
+  <script type="module">
+    if (!('commandForElement' in HTMLButtonElement.prototype)) {
+      import('https://esm.run/invokers-polyfill');
+    }
+    if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
+    }
+  </script>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

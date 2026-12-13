@@ -1,0 +1,1874 @@
+// ==========================================
+// 1. CONSTANTS & COLOR-FAMILY THEME GROUPS
+// ==========================================
+const THEME_STORAGE_KEY = 'ai_butler_theme_v6';
+const VALID_THEMES = ['bauhaus', 'bauhaus-dark', 'cobalt-light', 'cobalt', 'classic'];
+
+const THEME_FAMILIES = [
+  {
+    name: 'BAUHAUS',
+    dot: '#d92626',
+    options: [
+      { id: 'bauhaus', label: 'LIGHT' },
+      { id: 'bauhaus-dark', label: 'DARK' }
+    ]
+  },
+  {
+    name: 'COBALT',
+    dot: '#38bdf8',
+    options: [
+      { id: 'cobalt-light', label: 'LIGHT' },
+      { id: 'cobalt', label: 'DARK' }
+    ]
+  },
+  {
+    name: 'CLASSIC',
+    dot: '#7c8cf8',
+    options: [
+      { id: 'classic', label: 'DARK' }
+    ]
+  }
+];
+
+const EVENT_COLORS = [
+  { id: '',   hex: '#039BE5', label: 'Default' },
+  { id: '4',  hex: '#E67C73', label: 'Leave' },
+  { id: '9',  hex: '#3F51B5', label: 'Payday' },
+  { id: '1',  hex: '#7986CB', label: 'Enrichment' },
+  { id: '11', hex: '#D50000', label: 'Important' }
+];
+
+const COLOR_LABEL_MAP = {
+  '4':  'Leave',
+  '9':  'Payday',
+  '1':  'Enrichment',
+  '11': 'Important'
+};
+
+const CONN_STORAGE_KEY = 'ai_butler_conn_v7';
+const CACHE_STORAGE_KEY = 'ai_butler_cache_v7';
+const THEME_BG_MAP = {
+  'bauhaus': '#f4f3ef',
+  'bauhaus-dark': '#232426',
+  'cobalt-light': '#eef3f8',
+  'cobalt': '#0c1624',
+  'classic': '#121318'
+};
+
+function getConnConfig() {
+  try {
+    var raw = localStorage.getItem(CONN_STORAGE_KEY);
+    if (!raw) return { apiUrl: '', apiToken: '' };
+    var parsed = JSON.parse(raw);
+    return {
+      apiUrl: String((parsed && parsed.apiUrl) || '').trim(),
+      apiToken: String((parsed && parsed.apiToken) || '').trim()
+    };
+  } catch (e) {
+    return { apiUrl: '', apiToken: '' };
+  }
+}
+
+function saveConnConfig(apiUrl, apiToken) {
+  try {
+    localStorage.setItem(CONN_STORAGE_KEY, JSON.stringify({
+      apiUrl: String(apiUrl || '').trim(),
+      apiToken: String(apiToken || '').trim()
+    }));
+  } catch (e) {}
+}
+
+function hasNativeAppsScript() {
+  return typeof google !== 'undefined' && google.script && google.script.run;
+}
+
+function isAppsScript() {
+  var c = getConnConfig();
+  return Boolean(c.apiUrl && c.apiToken) || hasNativeAppsScript();
+}
+
+function callRemoteApi(action, args) {
+  var c = getConnConfig();
+  if (!c.apiUrl || !c.apiToken) {
+    return Promise.reject(new Error('API not connected'));
+  }
+  return fetch(c.apiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token: c.apiToken, action: action, args: args || [] }),
+    redirect: 'follow'
+  }).then(function (res) {
+    return res.text().then(function (txt) {
+      var parsed;
+      try {
+        parsed = JSON.parse(txt);
+      } catch (e) {
+        throw new Error('Invalid API response (HTTP ' + res.status + '). Check API URL & deployment access.');
+      }
+      if (!res.ok || !parsed || parsed.ok === false) {
+        throw new Error((parsed && parsed.error) || ('HTTP ' + res.status));
+      }
+      return parsed.data;
+    });
+  });
+}
+
+function createApiRunner(onSuccess, onFailure) {
+  var ALLOWED = {
+    ping: true,
+    getDashboardData: true,
+    markAlertHandled: true,
+    markBriefRead: true,
+    unmarkBriefRead: true,
+    getEmailBody: true,
+    recordTopicClick: true,
+    getInboxEmails: true,
+    getInboxEmailBody: true,
+    markEmailReadStatus: true,
+    archiveEmailThread: true,
+    getScheduleAndTasks: true,
+    getCalendarEvents: true,
+    getMonthEventDates: true,
+    createCalendarEvent: true,
+    getTaskListsAndTasks: true,
+    createTaskList: true,
+    createTask: true,
+    updateTask: true,
+    completeTask: true,
+    deleteTask: true,
+    moveTask: true
+  };
+  var runner = {
+    withSuccessHandler: function (fn) {
+      return createApiRunner(fn, onFailure);
+    },
+    withFailureHandler: function (fn) {
+      return createApiRunner(onSuccess, fn);
+    }
+  };
+  Object.keys(ALLOWED).forEach(function (method) {
+    runner[method] = function () {
+      var args = Array.prototype.slice.call(arguments);
+      callRemoteApi(method, args)
+        .then(function (data) {
+          if (typeof onSuccess === 'function') onSuccess(data);
+        })
+        .catch(function (err) {
+          if (typeof onFailure === 'function') onFailure(err);
+          else console.error('API error (' + method + '):', err);
+        });
+    };
+  });
+  return runner;
+}
+
+function getBackendRun() {
+  var c = getConnConfig();
+  if (c.apiUrl && c.apiToken) return createApiRunner(null, null);
+  if (hasNativeAppsScript()) return google.script.run;
+  return createApiRunner(null, null);
+}
+
+function saveUiCache() {
+  var c = getConnConfig();
+  if (!c.apiUrl || !c.apiToken) return;
+  try {
+    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify({
+      updatedAt: state.updatedAt,
+      alerts: state.alerts,
+      briefs: state.briefs,
+      inbox: (state.inbox || []).map(function (m) {
+        return {
+          threadId: m.threadId,
+          subject: m.subject,
+          sender: m.sender,
+          dateDisplay: m.dateDisplay,
+          snippet: m.snippet,
+          isUnread: m.isUnread,
+          htmlBody: '',
+          gmailUrl: m.gmailUrl
+        };
+      }),
+      events: state.events,
+      monthDots: state.monthDots,
+      taskLists: state.taskLists,
+      activeListId: state.activeListId,
+      tasks: state.tasks
+    }));
+  } catch (e) {}
+}
+
+function hydrateUiCache() {
+  var c = getConnConfig();
+  if (!c.apiUrl || !c.apiToken) return false;
+  try {
+    var raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) return false;
+    var cached = JSON.parse(raw);
+    if (!cached) return false;
+    state.updatedAt = cached.updatedAt || '';
+    state.alerts = Array.isArray(cached.alerts) ? cached.alerts : [];
+    state.briefs = Array.isArray(cached.briefs) ? cached.briefs : [];
+    state.inbox = Array.isArray(cached.inbox) ? cached.inbox : [];
+    state.events = Array.isArray(cached.events) ? cached.events : [];
+    state.monthDots = Array.isArray(cached.monthDots) ? cached.monthDots : [];
+    state.taskLists = Array.isArray(cached.taskLists) ? cached.taskLists : [];
+    state.activeListId = cached.activeListId || '';
+    state.tasks = Array.isArray(cached.tasks) ? cached.tasks : [];
+    if (state.updatedAt) {
+      var sideEl = document.getElementById('sideUpdated');
+      if (sideEl) sideEl.textContent = state.updatedAt;
+    }
+    updateNavCounts();
+    renderSidebarCalendar();
+    renderCurrentView();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function updateConnectionUi() {
+  var c = getConnConfig();
+  var connected = Boolean(c.apiUrl && c.apiToken);
+  var pill = document.getElementById('connStatusPill');
+  if (pill) {
+    pill.textContent = connected ? 'LIVE API' : 'PREVIEW';
+    pill.classList.toggle('is-live', connected);
+  }
+  var banner = document.getElementById('connBanner');
+  if (banner) {
+    if (connected || hasNativeAppsScript()) {
+      banner.innerHTML = '';
+    } else {
+      banner.innerHTML =
+        '<div class="conn-banner">' +
+          '<div class="conn-banner-text"><strong>PREVIEW MODE</strong> — Connect your private Apps Script API URL &amp; Token once to sync live Gmail, Calendar, Tasks, and Briefs on this device.</div>' +
+          '<button type="button" class="btn btn-sm btn-accent mono" onclick="openConnectModal()">CONNECT TERMINAL</button>' +
+        '</div>';
+    }
+  }
+}
+
+function openConnectModal() {
+  var modal = document.getElementById('connectModal');
+  if (!modal) return;
+  var c = getConnConfig();
+  var urlEl = document.getElementById('connApiUrl');
+  var tokEl = document.getElementById('connApiToken');
+  if (urlEl) urlEl.value = c.apiUrl || '';
+  if (tokEl) tokEl.value = c.apiToken || '';
+  if (!modal.open && typeof modal.showModal === 'function') {
+    modal.showModal();
+  }
+  if (urlEl) urlEl.focus();
+}
+
+function closeConnectModal() {
+  var modal = document.getElementById('connectModal');
+  if (modal && modal.open && typeof modal.close === 'function') {
+    modal.close();
+  }
+}
+
+function saveAndConnectTerminal() {
+  var urlEl = document.getElementById('connApiUrl');
+  var tokEl = document.getElementById('connApiToken');
+  var apiUrl = urlEl ? urlEl.value.trim() : '';
+  var apiToken = tokEl ? tokEl.value.trim() : '';
+  if (!apiUrl || !apiToken) {
+    showToast('Both API URL and API Token are required', false);
+    return;
+  }
+  setLoading(true, 'TESTING CONNECTION...');
+  saveConnConfig(apiUrl, apiToken);
+  callRemoteApi('ping', [])
+    .then(function () {
+      closeConnectModal();
+      updateConnectionUi();
+      showToast('Connected! Syncing live data...', false);
+      state.emailCache = {};
+      refreshAll();
+    })
+    .catch(function (err) {
+      setLoading(false, 'AUTH FAILED');
+      showToast('Connect failed: ' + (err.message || err), false);
+    });
+}
+
+function disconnectTerminal() {
+  try {
+    localStorage.removeItem(CONN_STORAGE_KEY);
+    localStorage.removeItem(CACHE_STORAGE_KEY);
+  } catch (e) {}
+  state.emailCache = {};
+  closeConnectModal();
+  updateConnectionUi();
+  showToast('Disconnected (switched to Preview Mode)', false);
+  refreshAll();
+}
+
+function consumeConnectHash() {
+  try {
+    var h = window.location.hash || '';
+    if (h.indexOf('#connect=') !== 0) return false;
+    var encoded = decodeURIComponent(h.slice('#connect='.length));
+    var decoded = JSON.parse(atob(encoded));
+    if (decoded && decoded.u && decoded.t) {
+      saveConnConfig(decoded.u, decoded.t);
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      showToast('Device linked via setup link', false);
+      return true;
+    }
+  } catch (e) {
+    console.warn('Invalid connect hash:', e);
+  }
+  return false;
+}
+
+// ==========================================
+// 2. GLOBAL APPLICATION STATE
+// ==========================================
+const state = {
+  activeTab: 'overview',
+  updatedAt: '',
+  alerts: [],
+  inbox: [],
+  inboxFilter: 'ALL',
+  briefs: [],
+  briefFilter: 'ALL',
+  readBriefIds: new Set(),
+  emailCache: {},
+  lastDismissedBrief: null,
+  toastTimer: null,
+
+  // Schedule & Tasks
+  scheduleLoaded: false,
+  scheduleMode: 'next7',
+  selectedDate: '',
+  rangeLabel: 'NEXT 7 DAYS',
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth() + 1,
+  monthDots: [],
+  events: [],
+  newEventColorId: '',
+
+  taskLists: [],
+  activeListId: '',
+  tasks: []
+};
+
+// ==========================================
+// 3. GROUPED COLOR-FAMILY THEME ENGINE
+// ==========================================
+function buildGroupedThemeHtml() {
+  var activeTheme = document.documentElement.getAttribute('data-theme') || 'bauhaus';
+  var rowsHtml = THEME_FAMILIES.map(function (fam) {
+    var btns = fam.options.map(function (opt) {
+      var isActive = opt.id === activeTheme;
+      return '<button type="button" class="theme-seg-btn mono ' + (isActive ? 'active' : '') + '" onclick="setTheme(\'' + opt.id + '\')">' +
+        opt.label +
+      '</button>';
+    }).join('');
+
+    return '<div class="theme-family-row">' +
+      '<span class="theme-family-label mono">' +
+        '<span class="family-dot" style="background:' + fam.dot + ';"></span>' +
+        '<span>' + fam.name + '</span>' +
+      '</span>' +
+      '<div class="theme-seg-group">' + btns + '</div>' +
+    '</div>';
+  }).join('');
+
+  return '<div class="theme-panel">' +
+    '<div class="theme-panel-header mono">' +
+      '<span>THEME</span>' +
+      '<span>5 PRESETS</span>' +
+    '</div>' +
+    rowsHtml +
+  '</div>';
+}
+
+function renderThemeSwitchers() {
+  var html = buildGroupedThemeHtml();
+  var desktopEl = document.getElementById('desktopThemePanel');
+  var mobileEl = document.getElementById('mobileThemePopover');
+  if (desktopEl) desktopEl.innerHTML = html;
+  if (mobileEl) mobileEl.innerHTML = html;
+}
+
+function closeMobileThemePopover(returnFocus) {
+  var pop = document.getElementById('mobileThemePopover');
+  if (!pop) return;
+  try {
+    if (pop.matches(':popover-open') && typeof pop.hidePopover === 'function') {
+      pop.hidePopover();
+      if (returnFocus) {
+        var trigger = document.getElementById('mobileThemeToggle');
+        if (trigger && trigger.offsetParent !== null) trigger.focus();
+      }
+    }
+  } catch (e) {}
+}
+
+function setTheme(themeId) {
+  var target = VALID_THEMES.indexOf(themeId) !== -1 ? themeId : 'bauhaus';
+  document.documentElement.setAttribute('data-theme', target);
+  var metaTheme = document.getElementById('metaThemeColor');
+  if (metaTheme && THEME_BG_MAP[target]) metaTheme.setAttribute('content', THEME_BG_MAP[target]);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, target);
+  } catch (e) {}
+  renderThemeSwitchers();
+  closeMobileThemePopover(true);
+}
+
+// ==========================================
+// 4. DATE & UTILITY HELPERS (DD/MM/YYYY)
+// ==========================================
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function toIsoDate(d) {
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
+function getTodayIso() {
+  return toIsoDate(new Date());
+}
+
+function getTomorrowIso() {
+  var d = new Date();
+  return toIsoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+}
+
+function formatDDMMYYYY(iso) {
+  if (!iso) return '';
+  var p = iso.split('-');
+  return p.length === 3 ? (p[2] + '/' + p[1] + '/' + p[0]) : iso;
+}
+
+function formatShortDDMM(iso) {
+  if (!iso) return '';
+  var p = iso.split('-');
+  return p.length === 3 ? (p[2] + '/' + p[1]) : iso;
+}
+
+function getWeekRangeFromIso(isoDate) {
+  var parts = isoDate.split('-').map(Number);
+  var dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  var day = dt.getDay();
+  var diffToMon = (day === 0 ? -6 : 1 - day);
+  var mon = new Date(parts[0], parts[1] - 1, parts[2] + diffToMon, 0, 0, 0);
+  var sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6, 23, 59, 59);
+  return {
+    startIso: mon.toISOString(),
+    endIso: sun.toISOString(),
+    monDate: toIsoDate(mon),
+    sunDate: toIsoDate(sun)
+  };
+}
+
+function getNext7Range() {
+  var start = new Date();
+  start.setHours(0, 0, 0, 0);
+  var end = new Date(start.getTime() + 7 * 86400000 - 1000);
+  return { startIso: start.toISOString(), endIso: end.toISOString() };
+}
+
+function setLoading(isLoading, msg) {
+  var dot = document.getElementById('statusDot');
+  var btn = document.getElementById('refreshBtn');
+  var mBtn = document.getElementById('mobileRefreshBtn');
+  var statusEl = document.getElementById('statusText');
+  if (dot) dot.classList.toggle('loading', isLoading);
+  if (btn) btn.disabled = isLoading;
+  if (mBtn) mBtn.disabled = isLoading;
+  if (msg && statusEl) statusEl.textContent = msg;
+}
+
+function showToast(msg, withUndo) {
+  var bar = document.getElementById('toastBar');
+  var msgEl = document.getElementById('toastMsg');
+  var undoBtn = document.getElementById('toastUndoBtn');
+  msgEl.textContent = msg;
+  undoBtn.style.display = withUndo ? 'inline-flex' : 'none';
+  bar.classList.add('show');
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(function () {
+    bar.classList.remove('show');
+  }, withUndo ? 5500 : 3000);
+}
+
+function updateNavCounts() {
+  document.getElementById('countAlerts').textContent = state.alerts.length;
+  document.getElementById('countInbox').textContent = state.inbox.filter(function (m) { return m.isUnread; }).length;
+  document.getElementById('countBriefs').textContent = state.briefs.filter(function (b) { return !state.readBriefIds.has(b.rowIndex); }).length;
+  document.getElementById('countTasks').textContent = state.tasks.length;
+}
+
+// ==========================================
+// 5. SINGAPORE-LOCALIZED MOCK FALLBACK DATA
+// ==========================================
+const mockStore = (function buildMock() {
+  var today = getTodayIso();
+  var d = new Date();
+  var addDays = function (n) { return toIsoDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); };
+  var dow = function (iso) {
+    var p = iso.split('-').map(Number);
+    return ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(p[0], p[1] - 1, p[2]).getDay()];
+  };
+  var mkEv = function (id, tag, title, dateKey, startTime, endTime, loc, colorId, colorHex) {
+    return {
+      id: id, calendarTag: tag, title: title, dateKey: dateKey,
+      dateDisplay: formatDDMMYYYY(dateKey), dayOfWeek: dow(dateKey),
+      startTime: startTime, endTime: endTime, isAllDay: startTime === 'ALL DAY',
+      location: loc, colorId: colorId, colorHex: colorHex
+    };
+  };
+
+  return {
+    alerts: [
+      {
+        rowIndex: 2,
+        time: formatDDMMYYYY(today) + ' 09:15',
+        type: 'SECURITY',
+        title: 'DBS digibank: Card Transaction Alert (SGD 48.90)',
+        summary: 'A transaction of SGD 48.90 was made at FAIRPRICE FINEST BUKIT TIMAH on card ending 8821.',
+        link: 'https://mail.google.com/mail/u/0/#inbox/mockAlert1',
+        status: 'Pending'
+      },
+      {
+        rowIndex: 3,
+        time: formatDDMMYYYY(today) + ' 11:05',
+        type: 'PENDING REPLY',
+        title: 'Re: Q1 Project Kickoff & Room Booking',
+        summary: 'Alex asked if Tuesday 14:00 works for the kickoff sync and requested confirmation.',
+        link: 'https://mail.google.com/mail/u/0/#inbox/mockAlert2',
+        status: 'Pending'
+      }
+    ],
+    inbox: [
+      {
+        threadId: 'th_001',
+        sender: 'Alex Tan',
+        subject: 'Re: Q1 Project Kickoff & Room Booking',
+        dateDisplay: formatDDMMYYYY(today) + ' 11:05',
+        snippet: 'Hey, could you confirm if Tuesday 14:00 works for everyone? I will lock Level 4 Training Room once you reply.',
+        isUnread: true,
+        htmlBody: '<div style="font-family:sans-serif;padding:16px;color:#181b1f;line-height:1.6;"><h3 style="margin:0 0 8px;">Re: Q1 Project Kickoff &amp; Room Booking</h3><p>Hey,</p><p>Could you confirm if Tuesday 14:00 works for everyone? I will lock Level 4 Training Room once you reply.</p><p>Thanks,<br>Alex</p></div>',
+        gmailUrl: 'https://mail.google.com/mail/u/0/#inbox/th_001'
+      },
+      {
+        threadId: 'th_002',
+        sender: 'HR Payroll',
+        subject: 'December Payslip Ready for Download',
+        dateDisplay: formatDDMMYYYY(today) + ' 08:30',
+        snippet: 'Your electronic payslip for December 2026 is now available in the employee portal.',
+        isUnread: true,
+        htmlBody: '<div style="font-family:sans-serif;padding:16px;color:#181b1f;line-height:1.6;"><h3 style="margin:0 0 8px;">December Payslip Ready</h3><p>Your electronic payslip for December 2026 is now available in the employee portal.</p></div>',
+        gmailUrl: 'https://mail.google.com/mail/u/0/#inbox/th_002'
+      },
+      {
+        threadId: 'th_003',
+        sender: 'Grab Singapore',
+        subject: 'Your GrabFood receipt from Kopitiam',
+        dateDisplay: formatDDMMYYYY(addDays(-1)) + ' 19:42',
+        snippet: 'Thank you for ordering with GrabFood. Total paid: SGD 12.60 via GrabPay.',
+        isUnread: false,
+        htmlBody: '<div style="font-family:sans-serif;padding:16px;color:#181b1f;line-height:1.6;"><h3 style="margin:0 0 8px;">GrabFood Receipt</h3><p>Total paid: <strong>SGD 12.60</strong> via GrabPay.</p></div>',
+        gmailUrl: 'https://mail.google.com/mail/u/0/#inbox/th_003'
+      }
+    ],
+    briefs: [
+      {
+        rowIndex: 2,
+        date: formatDDMMYYYY(today),
+        category: 'SINGAPORE',
+        title: 'LTA announces Thomson-East Coast Line weekend service upgrades',
+        summary: 'Peak weekend intervals shortened by 15% starting next month across Bukit Timah and Marina Bay.',
+        link: 'https://www.channelnewsasia.com/singapore/mock-lta',
+        topic: 'Singapore',
+        fullContent: '- Weekend train frequencies on TEL will increase by 15%.\n- Additional shuttle buses support signalling upgrade corridors.\n- Live crowd status available via MyTransport.SG.',
+        status: 'Unread',
+        imageUrl: 'https://placehold.co/800x320/2c2e31/f0eee9?text=CNA+SINGAPORE'
+      },
+      {
+        rowIndex: 3,
+        date: formatDDMMYYYY(today),
+        category: 'GAMING',
+        title: 'Honkai: Star Rail Special Program Livestream Codes',
+        summary: 'Redeem 300 Stellar Jades before midnight SGT and preview upcoming banners.',
+        link: 'https://mail.google.com/mail/u/0/#inbox/mockBriefEmail',
+        topic: 'Star Rail',
+        fullContent: '',
+        status: 'Unread',
+        imageUrl: ''
+      }
+    ],
+    events: [
+      mkEv('e0', 'Work', 'Weekly Standup', today, '10:00', '10:30', 'Google Meet', '', '#039BE5'),
+      mkEv('e1', 'Work', 'Monthly Salary Credit', addDays(1), 'ALL DAY', '', '', '9', '#3F51B5'),
+      mkEv('e2', 'Work', 'Systems Architecture Workshop', addDays(2), '14:00', '16:30', 'Level 4 Training Room', '1', '#7986CB'),
+      mkEv('e3', 'Personal', 'Dinner Gathering', addDays(3), '19:00', '21:30', 'Orchard Ion', '', '#33B679'),
+      mkEv('e4', 'Work', 'Annual Leave', addDays(4), 'ALL DAY', '', '', '4', '#E67C73'),
+      mkEv('e5', 'Personal', 'Collection of Passport', addDays(5), '10:00', '11:00', 'ICA Building', '11', '#D50000')
+    ],
+    lists: [
+      { id: 'list_main', title: 'My Tasks' },
+      { id: 'list_work', title: 'Work' },
+      { id: 'list_personal', title: 'Personal' }
+    ],
+    tasksByList: {
+      list_main: [
+        { id: 't1', title: 'Renew passport photo & documents', notes: 'Verify ICA appointment slot', due: addDays(-1), dueDisplay: formatDDMMYYYY(addDays(-1)) },
+        { id: 't2', title: 'Submit monthly expense claim', notes: 'Attach Grab receipts', due: today, dueDisplay: formatDDMMYYYY(today) },
+        { id: 't3', title: 'Book dental checkup', notes: '', due: addDays(3), dueDisplay: formatDDMMYYYY(addDays(3)) },
+        { id: 't4', title: 'Update AI Butler v6.2 Project Log', notes: '', due: '', dueDisplay: '' }
+      ],
+      list_work: [
+        { id: 't5', title: 'Prepare Q1 architecture slides', notes: '', due: addDays(2), dueDisplay: formatDDMMYYYY(addDays(2)) }
+      ],
+      list_personal: [
+        { id: 't6', title: 'Buy birthday gift', notes: '', due: '', dueDisplay: '' }
+      ]
+    }
+  };
+})();
+
+// ==========================================
+// 6. NAVIGATION & DATA LOADERS
+// ==========================================
+function switchTab(tab) {
+  state.activeTab = tab;
+  ['overview', 'alerts', 'inbox', 'briefs', 'schedule'].forEach(function (t) {
+    var el = document.getElementById('nav' + t.charAt(0).toUpperCase() + t.slice(1));
+    if (el) el.classList.toggle('active', t === tab);
+  });
+
+  var titles = {
+    overview: 'OVERVIEW',
+    alerts: 'ALERTS',
+    inbox: 'INBOX',
+    briefs: 'BRIEFS',
+    schedule: 'SCHEDULE'
+  };
+  document.getElementById('viewTitle').textContent = titles[tab] || 'TERMINAL';
+
+  if (tab === 'schedule' && !state.scheduleLoaded) {
+    loadScheduleAndTasks();
+  } else {
+    renderCurrentView();
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function refreshAll() {
+  loadDashboardData();
+  loadInboxEmails();
+  loadScheduleAndTasks();
+}
+
+function loadDashboardData() {
+  setLoading(true, 'SYNCING...');
+  if (!isAppsScript()) {
+    var nowStr = formatDDMMYYYY(getTodayIso()) + ' ' + pad2(new Date().getHours()) + ':' + pad2(new Date().getMinutes());
+    state.alerts = mockStore.alerts.slice();
+    state.briefs = mockStore.briefs.slice();
+    state.updatedAt = nowStr;
+    document.getElementById('sideUpdated').textContent = nowStr;
+    updateNavCounts();
+    setLoading(false, 'PREVIEW MODE');
+    renderCurrentView();
+    return;
+  }
+
+  getBackendRun()
+    .withSuccessHandler(function (data) {
+      state.alerts = (data && data.alerts) ? data.alerts : [];
+      state.briefs = (data && data.briefs) ? data.briefs : [];
+      state.updatedAt = (data && data.updatedAt) ? data.updatedAt : '';
+      document.getElementById('sideUpdated').textContent = state.updatedAt || '--';
+      updateNavCounts();
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      saveUiCache();
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'SYNC ERROR');
+      showToast('Dashboard load failed: ' + (err.message || err), false);
+    })
+    .getDashboardData();
+}
+
+function loadInboxEmails() {
+  if (!isAppsScript()) {
+    state.inbox = mockStore.inbox.slice();
+    updateNavCounts();
+    renderCurrentView();
+    return;
+  }
+
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.inbox = Array.isArray(list) ? list : [];
+      updateNavCounts();
+      saveUiCache();
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Inbox load failed: ' + (err.message || err), false);
+    })
+    .getInboxEmails(20);
+}
+
+function loadScheduleAndTasks(listIdOverride) {
+  var targetListId = listIdOverride !== undefined ? listIdOverride : state.activeListId;
+  var range;
+  if (state.scheduleMode === 'week' && state.selectedDate) {
+    range = getWeekRangeFromIso(state.selectedDate);
+    state.rangeLabel = 'WEEK: ' + formatShortDDMM(range.monDate) + ' - ' + formatShortDDMM(range.sunDate);
+  } else {
+    range = getNext7Range();
+    state.rangeLabel = 'NEXT 7 DAYS';
+  }
+
+  if (!isAppsScript()) {
+    state.scheduleLoaded = true;
+    state.events = (state.scheduleMode === 'week' && state.selectedDate)
+      ? mockStore.events.filter(function (e) { return e.dateKey >= range.monDate && e.dateKey <= range.sunDate; })
+      : mockStore.events.slice();
+    state.monthDots = mockStore.events.map(function (e) { return e.dateKey; });
+    state.taskLists = mockStore.lists.slice();
+    state.activeListId = targetListId || (mockStore.lists[0] ? mockStore.lists[0].id : '');
+    state.tasks = (mockStore.tasksByList[state.activeListId] || []).slice();
+    updateNavCounts();
+    renderSidebarCalendar();
+    renderCurrentView();
+    return;
+  }
+
+  var runner = getBackendRun()
+    .withSuccessHandler(function (res) {
+      state.scheduleLoaded = true;
+      state.events = (res && res.events) ? res.events : [];
+      state.monthDots = (res && res.monthDots) ? res.monthDots : [];
+      var td = (res && res.tasksData) ? res.tasksData : { lists: [], activeListId: '', tasks: [] };
+      state.taskLists = td.lists || [];
+      state.activeListId = td.activeListId || '';
+      state.tasks = td.tasks || [];
+      updateNavCounts();
+      renderSidebarCalendar();
+      saveUiCache();
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Schedule load failed: ' + (err.message || err), false);
+    });
+
+  if (typeof runner.getScheduleAndTasks === 'function') {
+    runner.getScheduleAndTasks(range.startIso, range.endIso, state.calYear, state.calMonth, targetListId || '');
+  } else if (typeof runner.getCalendarAndTasksData === 'function') {
+    runner.getCalendarAndTasksData(range.startIso, range.endIso, state.calYear, state.calMonth, targetListId || '');
+  }
+}
+
+// ==========================================
+// 7. SIDEBAR MINI MONTHLY CALENDAR
+// ==========================================
+function renderSidebarCalendar() {
+  var el = document.getElementById('sidebarCalendar');
+  if (!el) return;
+
+  var y = state.calYear;
+  var m = state.calMonth;
+  var todayIso = getTodayIso();
+  var dotSet = new Set(state.monthDots || []);
+
+  var firstDay = new Date(y, m - 1, 1);
+  var startOffset = (firstDay.getDay() + 6) % 7;
+  var daysInMonth = new Date(y, m, 0).getDate();
+  var prevMonthDays = new Date(y, m - 1, 0).getDate();
+
+  var cells = [];
+  for (var i = startOffset - 1; i >= 0; i--) {
+    var dNum = prevMonthDays - i;
+    cells.push({ iso: toIsoDate(new Date(y, m - 2, dNum)), num: dNum, other: true });
+  }
+  for (var d = 1; d <= daysInMonth; d++) {
+    cells.push({ iso: y + '-' + pad2(m) + '-' + pad2(d), num: d, other: false });
+  }
+  while (cells.length % 7 !== 0) {
+    var nextIdx = cells.length - (startOffset + daysInMonth) + 1;
+    cells.push({ iso: toIsoDate(new Date(y, m, nextIdx)), num: nextIdx, other: true });
+  }
+
+  var selDisplay = state.selectedDate ? formatDDMMYYYY(state.selectedDate) : 'TODAY';
+  el.innerHTML =
+    '<div class="cal-header">' +
+      '<button type="button" class="btn btn-xs mono" onclick="changeCalMonth(-1)">&lt;</button>' +
+      '<span class="cal-month-title mono">' + y + ' / ' + pad2(m) + '</span>' +
+      '<button type="button" class="btn btn-xs mono" onclick="changeCalMonth(1)">&gt;</button>' +
+    '</div>' +
+    '<div class="cal-weekdays mono">' +
+      '<span>MO</span><span>TU</span><span>WE</span><span>TH</span><span>FR</span><span>SA</span><span>SU</span>' +
+    '</div>' +
+    '<div class="cal-days mono">' +
+      cells.map(function (c) {
+        var cls = [
+          'cal-day',
+          c.other ? 'other-month' : '',
+          c.iso === todayIso ? 'is-today' : '',
+          c.iso === state.selectedDate ? 'is-selected' : ''
+        ].join(' ');
+        return '<button type="button" class="' + cls + '" onclick="selectCalendarDate(\'' + c.iso + '\')" title="View week">' +
+          '<span>' + c.num + '</span>' +
+          (dotSet.has(c.iso) ? '<span class="cal-dot"></span>' : '<span style="height:4px;"></span>') +
+        '</button>';
+      }).join('') +
+    '</div>' +
+    '<div class="cal-footer mono">' +
+      '<span>' + selDisplay + '</span>' +
+      '<button type="button" class="btn btn-xs btn-soft mono" onclick="openEventModal(\'' + (state.selectedDate || todayIso) + '\')">+ EVENT</button>' +
+    '</div>';
+}
+
+function changeCalMonth(delta) {
+  var m = state.calMonth + delta;
+  var y = state.calYear;
+  if (m < 1) { m = 12; y--; }
+  if (m > 12) { m = 1; y++; }
+  state.calYear = y;
+  state.calMonth = m;
+  renderSidebarCalendar();
+
+  if (!isAppsScript()) return;
+  getBackendRun()
+    .withSuccessHandler(function (dots) {
+      state.monthDots = dots || [];
+      renderSidebarCalendar();
+    })
+    .getMonthEventDates(y, m);
+}
+
+function selectCalendarDate(isoDate) {
+  state.selectedDate = isoDate;
+  state.scheduleMode = 'week';
+  var range = getWeekRangeFromIso(isoDate);
+  state.rangeLabel = 'WEEK: ' + formatShortDDMM(range.monDate) + ' - ' + formatShortDDMM(range.sunDate);
+  renderSidebarCalendar();
+
+  if (state.activeTab !== 'schedule') switchTab('schedule');
+  setLoading(true, 'LOADING WEEK...');
+
+  if (!isAppsScript()) {
+    state.events = mockStore.events.filter(function (e) {
+      return e.dateKey >= range.monDate && e.dateKey <= range.sunDate;
+    });
+    setLoading(false, 'PREVIEW MODE');
+    renderCurrentView();
+    return;
+  }
+
+  getBackendRun()
+    .withSuccessHandler(function (events) {
+      state.events = events || [];
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'ERROR');
+      showToast('Week load failed: ' + (err.message || err), false);
+    })
+    .getCalendarEvents(range.startIso, range.endIso);
+}
+
+// ==========================================
+// 8. MAIN VIEW DISPATCHER
+// ==========================================
+function renderCurrentView() {
+  var container = document.getElementById('viewContainer');
+  if (state.activeTab === 'overview') renderOverview(container);
+  else if (state.activeTab === 'alerts') renderAlerts(container);
+  else if (state.activeTab === 'inbox') renderInbox(container);
+  else if (state.activeTab === 'briefs') renderBriefs(container);
+  else renderScheduleView(container);
+}
+
+// ==========================================
+// 9. OVERVIEW MODULE (4-CARD SMOOTH SCROLL)
+// ==========================================
+function scrollToSection(sectionId) {
+  var target = document.getElementById(sectionId);
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  target.classList.remove('section-flash');
+  void target.offsetWidth;
+  target.classList.add('section-flash');
+}
+
+function renderOverview(container) {
+  var todayIso = getTodayIso();
+  var tmrIso = getTomorrowIso();
+
+  var unreadInboxAll = state.inbox.filter(function (m) { return m.isUnread; });
+  var recentInbox = unreadInboxAll.slice(0, 3);
+  var todayEvents = state.events.filter(function (e) { return e.dateKey === todayIso; });
+  var todayTmrEvents = state.events.filter(function (e) { return e.dateKey === todayIso || e.dateKey === tmrIso; });
+  var priorityTasks = state.tasks.filter(function (t) { return t.due && t.due <= todayIso; });
+  var urgentAlerts = state.alerts.slice(0, 3);
+  var unreadBriefsAll = state.briefs.filter(function (b) { return !state.readBriefIds.has(b.rowIndex); });
+  var latestBriefs = unreadBriefsAll.slice(0, 3);
+
+  var alertsHtml = urgentAlerts.length === 0
+    ? '<div class="empty-box mono">NO PENDING ALERTS</div>'
+    : '<div class="event-list">' + urgentAlerts.map(function (item, idx) {
+        return '<article class="card is-alert" style="padding:12px 14px;">' +
+          '<div class="card-meta mono" style="margin-bottom:5px;">' +
+            '<div class="meta-tags">' +
+              '<span class="tag tag-index">AL-' + pad2(idx + 1) + '</span>' +
+              '<span class="tag tag-accent">' + escapeHtml(item.type) + '</span>' +
+            '</div>' +
+            '<span class="date-text">' + escapeHtml(item.time) + '</span>' +
+          '</div>' +
+          '<div class="card-title" style="font-size:14px;">' + escapeHtml(item.title) + '</div>' +
+          '<p class="card-summary" style="font-size:12.5px;">' + escapeHtml(item.summary) + '</p>' +
+          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
+            '<button id="ov-al-btn-' + item.rowIndex + '" class="btn btn-xs mono" onclick="toggleOverviewAlert(' + item.rowIndex + ')">READ EMAIL</button>' +
+            '<button class="btn btn-xs btn-danger mono" onclick="handleAlert(' + item.rowIndex + ')">MARK HANDLED</button>' +
+          '</div>' +
+          '<div id="ov-al-panel-' + item.rowIndex + '" class="expand-panel">' +
+            '<div id="ov-al-body-' + item.rowIndex + '"></div>' +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
+
+  var inboxHtml = recentInbox.length === 0
+    ? '<div class="empty-box mono">NO UNREAD EMAILS IN INBOX</div>'
+    : '<div class="event-list">' + recentInbox.map(function (item) {
+        var tid = escapeHtml(item.threadId);
+        return '<article class="inbox-card is-unread" id="ov-inb-card-' + tid + '" style="padding:12px 14px;">' +
+          '<div class="inbox-header" onclick="toggleOverviewInbox(\'' + tid + '\')">' +
+            '<div class="inbox-top-row">' +
+              '<div class="inbox-sender-wrap">' +
+                '<span class="unread-dot"></span>' +
+                '<span class="inbox-sender">' + escapeHtml(item.sender) + '</span>' +
+              '</div>' +
+              '<span class="date-text mono">' + escapeHtml(item.dateDisplay || '') + '</span>' +
+            '</div>' +
+            '<div class="inbox-subject" style="font-size:14px;">' + escapeHtml(item.subject) + '</div>' +
+            '<div class="inbox-snippet">' + escapeHtml(item.snippet) + '</div>' +
+          '</div>' +
+          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
+            '<button id="ov-inb-btn-' + tid + '" class="btn btn-xs btn-soft mono" onclick="toggleOverviewInbox(\'' + tid + '\')">READ EMAIL</button>' +
+            '<div class="action-group">' +
+              '<button class="btn btn-xs mono" onclick="toggleInboxReadStatus(\'' + tid + '\', true)">MARK READ</button>' +
+              '<button class="btn btn-xs btn-danger mono" onclick="archiveInboxItem(\'' + tid + '\')">ARCHIVE</button>' +
+            '</div>' +
+          '</div>' +
+          '<div id="ov-inb-panel-' + tid + '" class="expand-panel">' +
+            '<div id="ov-inb-body-' + tid + '"></div>' +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
+
+  var eventsHtml = todayTmrEvents.length === 0
+    ? '<div class="empty-box mono">NO EVENTS FOR TODAY OR TOMORROW</div>'
+    : '<div class="event-list">' + todayTmrEvents.map(function (ev) {
+        var dayTag = ev.dateKey === todayIso ? 'TODAY' : 'TOMORROW';
+        var catBadge = ev.colorId && COLOR_LABEL_MAP[String(ev.colorId)]
+          ? '<span class="tag tag-accent">' + COLOR_LABEL_MAP[String(ev.colorId)] + '</span>'
+          : '';
+        return '<div class="event-card" style="border-left-color:' + escapeHtml(ev.colorHex || '#039BE5') + ';">' +
+          '<div class="event-row-1">' +
+            '<span class="event-time mono">' + dayTag + ' · ' + (ev.isAllDay ? 'ALL DAY' : escapeHtml(ev.startTime + (ev.endTime ? ' - ' + ev.endTime : ''))) + '</span>' +
+            '<div class="event-tags mono">' +
+              '<span class="tag">' + escapeHtml(ev.calendarTag) + '</span>' +
+              catBadge +
+            '</div>' +
+          '</div>' +
+          '<div class="event-title">' + escapeHtml(ev.title) + '</div>' +
+          (ev.location ? '<div class="event-loc">@ ' + escapeHtml(ev.location) + '</div>' : '') +
+        '</div>';
+      }).join('') + '</div>';
+
+  var tasksHtml = priorityTasks.length === 0
+    ? '<div class="empty-box mono">NO OVERDUE OR TODAY TASKS</div>'
+    : priorityTasks.map(function (t) {
+        var isOverdue = t.due < todayIso;
+        return '<div class="task-row">' +
+          '<div class="task-main">' +
+            '<input class="task-check" type="checkbox" onclick="completeTaskItem(\'' + escapeHtml(t.id) + '\')" />' +
+            '<div class="task-info">' +
+              '<div class="task-title-line">' +
+                '<span class="task-title">' + escapeHtml(t.title) + '</span>' +
+                '<span class="task-due mono ' + (isOverdue ? 'overdue' : '') + '">' + (isOverdue ? 'OVERDUE · ' : 'TODAY · ') + escapeHtml(t.dueDisplay) + '</span>' +
+              '</div>' +
+              (t.notes ? '<div class="task-notes">' + escapeHtml(t.notes) + '</div>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+  var briefsHtml = latestBriefs.length === 0
+    ? '<div class="empty-box mono">NO UNREAD BRIEFS</div>'
+    : '<div class="event-list">' + latestBriefs.map(function (b) {
+        var isEmail = b.link && b.link.indexOf('mail.google.com') !== -1;
+        var detailText = (b.fullContent && b.fullContent.trim()) ? b.fullContent : (b.summary || 'No details.');
+        return '<article class="card" style="padding:12px 14px;">' +
+          '<div class="card-meta mono" style="margin-bottom:5px;">' +
+            '<div class="meta-tags">' +
+              '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
+              (b.topic ? '<span class="tag">' + escapeHtml(b.topic) + '</span>' : '') +
+            '</div>' +
+            '<span class="date-text">' + escapeHtml(b.date) + '</span>' +
+          '</div>' +
+          '<div class="card-title" style="font-size:14px;">' + escapeHtml(b.title) + '</div>' +
+          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
+            '<button id="ov-br-btn-' + b.rowIndex + '" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">EXPAND</button>' +
+            '<button class="btn btn-xs mono" onclick="toggleBriefRead(' + b.rowIndex + ')">MARK READ</button>' +
+          '</div>' +
+          '<div id="ov-br-panel-' + b.rowIndex + '" class="expand-panel">' +
+            (isEmail
+              ? '<div id="ov-br-body-' + b.rowIndex + '"></div>'
+              : '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
+            ) +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
+
+  container.innerHTML =
+    '<div class="overview-stack">' +
+      '<!-- TOP 4-CARD STAT PANEL (SMOOTH SCROLL TO SECTIONS BELOW) -->' +
+      '<div class="metric-strip mono">' +
+        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-inbox\')">' +
+          '<span class="metric-label">UNREAD INBOX</span>' +
+          '<span class="metric-val">' + unreadInboxAll.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-events\')">' +
+          '<span class="metric-label">TODAY EVENTS</span>' +
+          '<span class="metric-val">' + todayEvents.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile ' + (priorityTasks.length > 0 ? 'is-warn' : '') + '" onclick="scrollToSection(\'sec-tasks\')">' +
+          '<span class="metric-label">DUE TASKS</span>' +
+          '<span class="metric-val">' + priorityTasks.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-briefs\')">' +
+          '<span class="metric-label">UNREAD BRIEFS</span>' +
+          '<span class="metric-val">' + unreadBriefsAll.length + '</span>' +
+        '</button>' +
+      '</div>' +
+
+      '<section id="sec-alerts" class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">URGENT ALERTS</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'alerts\')">VIEW ALL →</button>' +
+        '</div>' +
+        alertsHtml +
+      '</section>' +
+
+      '<section id="sec-inbox" class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">RECENT INBOX</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'inbox\')">VIEW ALL →</button>' +
+        '</div>' +
+        inboxHtml +
+      '</section>' +
+
+      '<section id="sec-events" class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">TODAY &amp; TOMORROW</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
+        '</div>' +
+        eventsHtml +
+      '</section>' +
+
+      '<section id="sec-tasks" class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">PRIORITY TASKS</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
+        '</div>' +
+        tasksHtml +
+      '</section>' +
+
+      '<section id="sec-briefs" class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">LATEST BRIEFS</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'briefs\')">VIEW ALL →</button>' +
+        '</div>' +
+        briefsHtml +
+      '</section>' +
+    '</div>';
+}
+
+function toggleOverviewAlert(rowIndex) {
+  var panel = document.getElementById('ov-al-panel-' + rowIndex);
+  var bodyEl = document.getElementById('ov-al-body-' + rowIndex);
+  var btn = document.getElementById('ov-al-btn-' + rowIndex);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (opening) {
+    var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
+    if (item && item.link) loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+  }
+}
+
+function toggleOverviewInbox(threadId) {
+  var panel = document.getElementById('ov-inb-panel-' + threadId);
+  var bodyEl = document.getElementById('ov-inb-body-' + threadId);
+  var btn = document.getElementById('ov-inb-btn-' + threadId);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  if (btn) btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (opening) {
+    var item = state.inbox.find(function (m) { return m.threadId === threadId; });
+    if (!item) return;
+    mountInboxEmail(item, bodyEl);
+    if (item.isUnread) {
+      markInboxReadLocallyAndSync(item, 'ov-inb-card-' + threadId);
+    }
+  }
+}
+
+function toggleOverviewBrief(rowIndex) {
+  var panel = document.getElementById('ov-br-panel-' + rowIndex);
+  var bodyEl = document.getElementById('ov-br-body-' + rowIndex);
+  var btn = document.getElementById('ov-br-btn-' + rowIndex);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  if (btn) btn.textContent = opening ? 'COLLAPSE' : 'EXPAND';
+  if (opening) {
+    var item = state.briefs.find(function (b) { return b.rowIndex === rowIndex; });
+    if (!item) return;
+    if (item.link && item.link.indexOf('mail.google.com') !== -1 && bodyEl) {
+      loadEmailBody('br_' + rowIndex, item.link, bodyEl);
+    }
+    if (item.topic && isAppsScript()) getBackendRun().recordTopicClick(item.topic);
+  }
+}
+
+// ==========================================
+// 10. ALERTS, INBOX & BRIEFS MODULES
+// ==========================================
+function renderAlerts(container) {
+  if (!state.alerts.length) {
+    container.innerHTML = '<div class="empty-box mono">NO PENDING ALERTS // ALL CLEAR</div>';
+    return;
+  }
+  container.innerHTML = '<div class="feed-list">' + state.alerts.map(function (item, idx) {
+    return '<article class="card is-alert">' +
+      '<div class="card-meta mono">' +
+        '<div class="meta-tags">' +
+          '<span class="tag tag-index">AL-' + pad2(idx + 1) + '</span>' +
+          '<span class="tag tag-accent">' + escapeHtml(item.type) + '</span>' +
+        '</div>' +
+        '<span class="date-text">' + escapeHtml(item.time) + '</span>' +
+      '</div>' +
+      '<h2 class="card-title">' + escapeHtml(item.title) + '</h2>' +
+      '<p class="card-summary">' + escapeHtml(item.summary) + '</p>' +
+      '<div class="card-actions">' +
+        '<div class="action-group">' +
+          '<button id="al-btn-' + item.rowIndex + '" class="btn btn-sm mono" onclick="toggleAlertBody(' + item.rowIndex + ')">READ EMAIL</button>' +
+          (item.link ? '<a class="source-link mono" href="' + escapeHtml(item.link) + '" target="_blank" rel="noopener">OPEN IN GMAIL ↗</a>' : '') +
+        '</div>' +
+        '<button class="btn btn-sm btn-danger mono" onclick="handleAlert(' + item.rowIndex + ')">MARK HANDLED</button>' +
+      '</div>' +
+      '<div id="al-panel-' + item.rowIndex + '" class="expand-panel">' +
+        '<div id="al-body-' + item.rowIndex + '"></div>' +
+      '</div>' +
+    '</article>';
+  }).join('') + '</div>';
+}
+
+function setInboxFilter(f) {
+  state.inboxFilter = f;
+  renderCurrentView();
+}
+
+function renderInbox(container) {
+  var unreadCount = state.inbox.filter(function (m) { return m.isUnread; }).length;
+  var filterHtml = '<div class="filter-bar mono">' +
+    '<button type="button" class="filter-pill ' + (state.inboxFilter === 'ALL' ? 'active' : '') + '" onclick="setInboxFilter(\'ALL\')">ALL (' + state.inbox.length + ')</button>' +
+    '<button type="button" class="filter-pill ' + (state.inboxFilter === 'UNREAD' ? 'active' : '') + '" onclick="setInboxFilter(\'UNREAD\')">UNREAD (' + unreadCount + ')</button>' +
+  '</div>';
+
+  var list = state.inboxFilter === 'UNREAD'
+    ? state.inbox.filter(function (m) { return m.isUnread; })
+    : state.inbox;
+
+  if (!list.length) {
+    container.innerHTML = filterHtml + '<div class="empty-box mono">NO MATCHING EMAILS</div>';
+    return;
+  }
+
+  container.innerHTML = filterHtml + '<div class="feed-list">' + list.map(function (item) {
+    var tid = escapeHtml(item.threadId);
+    var url = item.gmailUrl || item.link || '';
+    return '<article class="inbox-card ' + (item.isUnread ? 'is-unread' : '') + '" id="inb-card-' + tid + '">' +
+      '<div class="inbox-header" onclick="toggleInboxBody(\'' + tid + '\')">' +
+        '<div class="inbox-top-row">' +
+          '<div class="inbox-sender-wrap">' +
+            (item.isUnread ? '<span class="unread-dot"></span>' : '') +
+            '<span class="inbox-sender">' + escapeHtml(item.sender) + '</span>' +
+          '</div>' +
+          '<span class="date-text mono">' + escapeHtml(item.dateDisplay || '') + '</span>' +
+        '</div>' +
+        '<div class="inbox-subject">' + escapeHtml(item.subject) + '</div>' +
+        '<div class="inbox-snippet">' + escapeHtml(item.snippet) + '</div>' +
+      '</div>' +
+      '<div class="card-actions">' +
+        '<div class="action-group">' +
+          '<button id="inb-btn-' + tid + '" class="btn btn-sm btn-soft mono" onclick="toggleInboxBody(\'' + tid + '\')">READ EMAIL</button>' +
+          (url ? '<a class="source-link mono" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">OPEN IN GMAIL ↗</a>' : '') +
+        '</div>' +
+        '<div class="action-group">' +
+          '<button class="btn btn-sm mono" onclick="toggleInboxReadStatus(\'' + tid + '\', ' + (item.isUnread ? 'true' : 'false') + ')">' + (item.isUnread ? 'MARK READ' : 'MARK UNREAD') + '</button>' +
+          '<button class="btn btn-sm btn-danger mono" onclick="archiveInboxItem(\'' + tid + '\')">ARCHIVE</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="inb-panel-' + tid + '" class="expand-panel">' +
+        '<div id="inb-body-' + tid + '"></div>' +
+      '</div>' +
+    '</article>';
+  }).join('') + '</div>';
+}
+
+function renderBriefs(container) {
+  if (!state.briefs.length) {
+    container.innerHTML = '<div class="empty-box mono">NO UNREAD BRIEFS // ALL CAUGHT UP</div>';
+    return;
+  }
+
+  var cats = ['ALL'];
+  state.briefs.forEach(function (b) {
+    if (b.category && cats.indexOf(b.category) === -1) cats.push(b.category);
+  });
+
+  var filtered = state.briefFilter === 'ALL'
+    ? state.briefs
+    : state.briefs.filter(function (b) { return b.category === state.briefFilter; });
+
+  var filterHtml = '<div class="filter-bar mono">' + cats.map(function (c) {
+    return '<button type="button" class="filter-pill ' + (state.briefFilter === c ? 'active' : '') + '" onclick="setBriefFilter(\'' + escapeHtml(c) + '\')">' + escapeHtml(c) + '</button>';
+  }).join('') + '</div>';
+
+  container.innerHTML = filterHtml + '<div class="feed-list">' + filtered.map(function (item, idx) {
+    var isEmail = item.link && item.link.indexOf('mail.google.com') !== -1;
+    var isRead = state.readBriefIds.has(item.rowIndex);
+    var coverHtml = (!isEmail && item.imageUrl)
+      ? '<img class="brief-cover" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" />'
+      : '';
+    var detailText = (item.fullContent && item.fullContent.trim()) ? item.fullContent : (item.summary || 'No details available.');
+
+    return '<article class="card ' + (isRead ? 'is-read' : '') + '">' +
+      '<div class="card-meta mono">' +
+        '<div class="meta-tags">' +
+          '<span class="tag tag-index">BR-' + pad2(idx + 1) + '</span>' +
+          '<span class="tag tag-accent">' + escapeHtml(item.category) + '</span>' +
+          (item.topic ? '<span class="tag">' + escapeHtml(item.topic) + '</span>' : '') +
+        '</div>' +
+        '<span class="date-text">' + escapeHtml(item.date) + '</span>' +
+      '</div>' +
+      '<h2 class="card-title">' + escapeHtml(item.title) + '</h2>' +
+      '<p class="card-summary">' + escapeHtml(item.summary) + '</p>' +
+      '<div class="card-actions">' +
+        '<div class="action-group">' +
+          '<button id="br-btn-' + item.rowIndex + '" class="btn btn-sm btn-soft mono" onclick="toggleBriefBody(' + item.rowIndex + ')">EXPAND</button>' +
+          (item.link ? '<a class="source-link mono" href="' + escapeHtml(item.link) + '" target="_blank" rel="noopener">' + (isEmail ? 'GMAIL ↗' : 'SOURCE ↗') + '</a>' : '') +
+        '</div>' +
+        '<button class="btn btn-sm mono" onclick="toggleBriefRead(' + item.rowIndex + ')">' + (isRead ? 'UNDO' : 'MARK READ') + '</button>' +
+      '</div>' +
+      '<div id="br-panel-' + item.rowIndex + '" class="expand-panel">' +
+        (isEmail
+          ? '<div id="br-body-' + item.rowIndex + '"></div>'
+          : coverHtml + '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
+        ) +
+      '</div>' +
+    '</article>';
+  }).join('') + '</div>';
+}
+
+function setBriefFilter(cat) {
+  state.briefFilter = cat;
+  renderCurrentView();
+}
+
+// Email Iframe & Actions
+function mountEmailIframe(containerEl, html) {
+  containerEl.innerHTML = '';
+  var iframe = document.createElement('iframe');
+  iframe.className = 'email-frame';
+  iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox allow-same-origin');
+  iframe.srcdoc = html || '<p style="font-family:sans-serif;padding:12px;">(Empty email body)</p>';
+  iframe.onload = function () {
+    try {
+      var h = iframe.contentDocument.documentElement.scrollHeight;
+      if (h > 100) iframe.style.height = Math.min(h + 24, 720) + 'px';
+    } catch (e) {}
+  };
+  containerEl.appendChild(iframe);
+}
+
+function loadEmailBody(cacheKey, link, containerEl) {
+  if (state.emailCache[cacheKey]) {
+    mountEmailIframe(containerEl, state.emailCache[cacheKey]);
+    return;
+  }
+  if (!isAppsScript()) {
+    var mockHtml = '<div style="font-family:sans-serif;padding:16px;color:#111;line-height:1.6;"><h3 style="margin-top:0;">Native HTML Email Preview</h3><p>This sandboxed iframe safely renders the original email layout and images.</p></div>';
+    state.emailCache[cacheKey] = mockHtml;
+    mountEmailIframe(containerEl, mockHtml);
+    return;
+  }
+  containerEl.innerHTML = '<div class="mono" style="font-size:11px;color:var(--text-muted);padding:8px 0;">LOADING EMAIL...</div>';
+  getBackendRun()
+    .withSuccessHandler(function (html) {
+      state.emailCache[cacheKey] = html;
+      mountEmailIframe(containerEl, html);
+    })
+    .withFailureHandler(function (err) {
+      containerEl.innerHTML = '<div class="mono" style="font-size:11px;color:var(--danger);">ERROR: ' + escapeHtml(err.message || err) + '</div>';
+    })
+    .getEmailBody(link);
+}
+
+function mountInboxEmail(item, bodyEl) {
+  var cacheKey = 'inb_' + item.threadId;
+  if (state.emailCache[cacheKey]) {
+    mountEmailIframe(bodyEl, state.emailCache[cacheKey]);
+    return;
+  }
+  if (item.htmlBody) {
+    state.emailCache[cacheKey] = item.htmlBody;
+    mountEmailIframe(bodyEl, item.htmlBody);
+    return;
+  }
+  if (isAppsScript() && item.threadId) {
+    bodyEl.innerHTML = '<div class="mono" style="font-size:11px;color:var(--text-muted);padding:8px 0;">LOADING EMAIL...</div>';
+    getBackendRun()
+      .withSuccessHandler(function (html) {
+        state.emailCache[cacheKey] = html;
+        item.htmlBody = html;
+        mountEmailIframe(bodyEl, html);
+      })
+      .withFailureHandler(function (err) {
+        bodyEl.innerHTML = '<div class="mono" style="font-size:11px;color:var(--danger);">ERROR: ' + escapeHtml(err.message || err) + '</div>';
+      })
+      .getInboxEmailBody(item.threadId);
+    return;
+  }
+  if (item.gmailUrl || item.link) {
+    loadEmailBody(cacheKey, item.gmailUrl || item.link, bodyEl);
+  } else {
+    mountEmailIframe(bodyEl, '<p style="font-family:sans-serif;padding:12px;">' + escapeHtml(item.snippet || '(Empty)') + '</p>');
+  }
+}
+
+function markInboxReadLocallyAndSync(item, cardElementId) {
+  item.isUnread = false;
+  var cardEl = document.getElementById(cardElementId);
+  if (cardEl) {
+    cardEl.classList.remove('is-unread');
+    var dot = cardEl.querySelector('.unread-dot');
+    if (dot) dot.remove();
+  }
+  updateNavCounts();
+  if (isAppsScript()) {
+    getBackendRun().markEmailReadStatus(item.threadId, true);
+  } else {
+    var mItem = mockStore.inbox.find(function (m) { return m.threadId === item.threadId; });
+    if (mItem) mItem.isUnread = false;
+  }
+}
+
+function toggleInboxBody(threadId) {
+  var panel = document.getElementById('inb-panel-' + threadId);
+  var bodyEl = document.getElementById('inb-body-' + threadId);
+  var btn = document.getElementById('inb-btn-' + threadId);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  if (btn) btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (opening) {
+    var item = state.inbox.find(function (m) { return m.threadId === threadId; });
+    if (!item) return;
+    mountInboxEmail(item, bodyEl);
+    if (item.isUnread) {
+      markInboxReadLocallyAndSync(item, 'inb-card-' + threadId);
+      showToast('Synced as read in Gmail', false);
+    }
+  }
+}
+
+function toggleInboxReadStatus(threadId, markAsRead) {
+  var item = state.inbox.find(function (m) { return m.threadId === threadId; });
+  if (!item) return;
+  item.isUnread = !markAsRead;
+  updateNavCounts();
+  renderCurrentView();
+  showToast(markAsRead ? 'Marked as read in Gmail' : 'Marked as unread in Gmail', false);
+
+  if (isAppsScript()) getBackendRun().markEmailReadStatus(threadId, markAsRead);
+  else {
+    var mItem = mockStore.inbox.find(function (m) { return m.threadId === threadId; });
+    if (mItem) mItem.isUnread = !markAsRead;
+  }
+}
+
+function archiveInboxItem(threadId) {
+  state.inbox = state.inbox.filter(function (m) { return m.threadId !== threadId; });
+  updateNavCounts();
+  renderCurrentView();
+  showToast('Thread archived in Gmail', false);
+  if (isAppsScript()) getBackendRun().archiveEmailThread(threadId);
+  else mockStore.inbox = mockStore.inbox.filter(function (m) { return m.threadId !== threadId; });
+}
+
+function toggleAlertBody(rowIndex) {
+  var panel = document.getElementById('al-panel-' + rowIndex);
+  var bodyEl = document.getElementById('al-body-' + rowIndex);
+  var btn = document.getElementById('al-btn-' + rowIndex);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (opening) {
+    var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
+    if (item && item.link) loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+  }
+}
+
+function handleAlert(rowIndex) {
+  state.alerts = state.alerts.filter(function (a) { return a.rowIndex !== rowIndex; });
+  updateNavCounts();
+  renderCurrentView();
+  showToast('Alert marked handled', false);
+  if (isAppsScript()) getBackendRun().markAlertHandled(rowIndex);
+}
+
+function toggleBriefBody(rowIndex) {
+  var panel = document.getElementById('br-panel-' + rowIndex);
+  var bodyEl = document.getElementById('br-body-' + rowIndex);
+  var btn = document.getElementById('br-btn-' + rowIndex);
+  if (!panel) return;
+  var opening = !panel.classList.contains('open');
+  panel.classList.toggle('open', opening);
+  btn.textContent = opening ? 'COLLAPSE' : 'EXPAND';
+  if (opening) {
+    var item = state.briefs.find(function (b) { return b.rowIndex === rowIndex; });
+    if (!item) return;
+    if (item.link && item.link.indexOf('mail.google.com') !== -1 && bodyEl) {
+      loadEmailBody('br_' + rowIndex, item.link, bodyEl);
+    }
+    if (item.topic && isAppsScript()) getBackendRun().recordTopicClick(item.topic);
+  }
+}
+
+function toggleBriefRead(rowIndex) {
+  var isCurrentlyRead = state.readBriefIds.has(rowIndex);
+  if (isCurrentlyRead) {
+    state.readBriefIds.delete(rowIndex);
+    updateNavCounts();
+    renderCurrentView();
+    showToast('Marked unread', false);
+    if (isAppsScript()) getBackendRun().unmarkBriefRead(rowIndex);
+  } else {
+    state.readBriefIds.add(rowIndex);
+    state.lastDismissedBrief = rowIndex;
+    updateNavCounts();
+    renderCurrentView();
+    showToast('Marked as read', true);
+    if (isAppsScript()) getBackendRun().markBriefRead(rowIndex);
+  }
+}
+
+function undoLastBrief() {
+  if (state.lastDismissedBrief === null) return;
+  var rowIndex = state.lastDismissedBrief;
+  state.lastDismissedBrief = null;
+  state.readBriefIds.delete(rowIndex);
+  document.getElementById('toastBar').classList.remove('show');
+  updateNavCounts();
+  renderCurrentView();
+  if (isAppsScript()) getBackendRun().unmarkBriefRead(rowIndex);
+}
+
+// ==========================================
+// 11. SCHEDULE MODULE (EVENTS + TASKS)
+// ==========================================
+function renderScheduleView(container) {
+  var todayIso = getTodayIso();
+
+  var groups = {};
+  state.events.forEach(function (ev) {
+    if (!groups[ev.dateKey]) groups[ev.dateKey] = [];
+    groups[ev.dateKey].push(ev);
+  });
+  var dateKeys = Object.keys(groups).sort();
+
+  var eventsHtml = dateKeys.length === 0
+    ? '<div class="empty-box mono">NO EVENTS IN THIS RANGE</div>'
+    : dateKeys.map(function (dk) {
+        var evs = groups[dk];
+        var first = evs[0];
+        var prefix = dk === todayIso ? 'TODAY' : (first.dayOfWeek || '');
+        return '<div class="day-group">' +
+          '<div class="day-header mono">' + prefix + ' · ' + escapeHtml(first.dateDisplay) + '</div>' +
+          '<div class="event-list">' +
+            evs.map(function (ev) {
+              var catBadge = ev.colorId && COLOR_LABEL_MAP[String(ev.colorId)]
+                ? '<span class="tag tag-accent">' + COLOR_LABEL_MAP[String(ev.colorId)] + '</span>'
+                : '';
+              return '<div class="event-card" style="border-left-color:' + escapeHtml(ev.colorHex || '#039BE5') + ';">' +
+                '<div class="event-row-1">' +
+                  '<span class="event-time mono">' + (ev.isAllDay ? 'ALL DAY' : escapeHtml(ev.startTime + (ev.endTime ? ' - ' + ev.endTime : ''))) + '</span>' +
+                  '<div class="event-tags mono">' +
+                    '<span class="tag">' + escapeHtml(ev.calendarTag) + '</span>' +
+                    catBadge +
+                  '</div>' +
+                '</div>' +
+                '<div class="event-title">' + escapeHtml(ev.title) + '</div>' +
+                (ev.location ? '<div class="event-loc">@ ' + escapeHtml(ev.location) + '</div>' : '') +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+  var listTabsHtml = state.taskLists.map(function (l) {
+    return '<button type="button" class="list-tab-btn mono ' + (l.id === state.activeListId ? 'active' : '') + '" onclick="switchTaskList(\'' + escapeHtml(l.id) + '\')">' +
+      escapeHtml(l.title) +
+    '</button>';
+  }).join('');
+
+  var buckets = { overdue: [], today: [], upcoming: [], nodate: [] };
+  state.tasks.forEach(function (t) {
+    if (!t.due) buckets.nodate.push(t);
+    else if (t.due < todayIso) buckets.overdue.push(t);
+    else if (t.due === todayIso) buckets.today.push(t);
+    else buckets.upcoming.push(t);
+  });
+
+  var taskSections = [
+    { title: 'OVERDUE', cls: 'is-overdue', items: buckets.overdue },
+    { title: 'TODAY', cls: 'is-today', items: buckets.today },
+    { title: 'UPCOMING', cls: '', items: buckets.upcoming },
+    { title: 'NO DUE DATE', cls: '', items: buckets.nodate }
+  ];
+
+  var tasksHtml = !state.tasks.length
+    ? '<div class="empty-box mono">NO ACTIVE TASKS</div>'
+    : taskSections.filter(function (s) { return s.items.length > 0; }).map(function (s) {
+        return '<div class="task-group-title mono ' + s.cls + '">' + s.title + ' (' + s.items.length + ')</div>' +
+          s.items.map(function (t) {
+            var isOverdue = t.due && t.due < todayIso;
+            var tid = escapeHtml(t.id);
+            return '<div class="task-row">' +
+              '<div class="task-main">' +
+                '<input class="task-check" type="checkbox" onclick="completeTaskItem(\'' + tid + '\')" />' +
+                '<div class="task-info">' +
+                  '<div class="task-title-line">' +
+                    '<span class="task-title">' + escapeHtml(t.title) + '</span>' +
+                    (t.dueDisplay ? '<span class="task-due mono ' + (isOverdue ? 'overdue' : '') + '">' + escapeHtml(t.dueDisplay) + '</span>' : '') +
+                  '</div>' +
+                  (t.notes ? '<div class="task-notes">' + escapeHtml(t.notes) + '</div>' : '') +
+                '</div>' +
+                '<button type="button" class="btn btn-xs btn-danger mono" onclick="deleteTaskItem(\'' + tid + '\')">DEL</button>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+      }).join('');
+
+  container.innerHTML =
+    '<div class="schedule-grid">' +
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">' +
+            '<span>EVENTS</span>' +
+            '<span class="range-badge">' + escapeHtml(state.rangeLabel) + '</span>' +
+          '</div>' +
+          '<div class="action-group">' +
+            '<button type="button" class="btn btn-sm mono" onclick="resetToNext7Days()">TODAY</button>' +
+            '<button type="button" class="btn btn-sm btn-accent mono" onclick="openEventModal()">+ NEW EVENT</button>' +
+          '</div>' +
+        '</div>' +
+        eventsHtml +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">GOOGLE TASKS</div>' +
+        '</div>' +
+        '<div class="list-tabs">' + listTabsHtml + '</div>' +
+        '<div class="quick-add-box">' +
+          '<input id="quickTaskTitle" class="input" type="text" placeholder="Quick add task..." onkeydown="if(event.key===\'Enter\')submitQuickTask()" />' +
+          '<input id="quickTaskDue" class="input mono" type="date" />' +
+          '<button type="button" class="btn btn-accent mono" onclick="submitQuickTask()">ADD</button>' +
+        '</div>' +
+        tasksHtml +
+      '</section>' +
+    '</div>';
+}
+
+// Event Modal & Actions (Native <dialog> + closedby fallback)
+function openEventModal(isoDate) {
+  var modal = document.getElementById('eventModal');
+  if (!modal) return;
+  document.getElementById('evTitle').value = '';
+  document.getElementById('evDate').value = isoDate || state.selectedDate || getTodayIso();
+  document.getElementById('evAllDay').checked = false;
+  document.getElementById('evLocation').value = '';
+  state.newEventColorId = '';
+  toggleEventTimeInputs();
+  renderEventColorPicker();
+  if (!modal.open && typeof modal.showModal === 'function') {
+    modal.showModal();
+  }
+  document.getElementById('evTitle').focus();
+}
+
+function closeEventModal() {
+  var modal = document.getElementById('eventModal');
+  if (modal && modal.open && typeof modal.close === 'function') {
+    modal.close();
+  }
+}
+
+(function initDialogLightDismissFallback() {
+  if ('closedBy' in HTMLDialogElement.prototype) return;
+  ['eventModal', 'connectModal'].forEach(function (id) {
+    var dialog = document.getElementById(id);
+    if (!dialog) return;
+  dialog.addEventListener('click', function (event) {
+    if (event.target !== dialog) return;
+    var rect = dialog.getBoundingClientRect();
+    var isDialogContent = (
+      rect.top <= event.clientY &&
+      event.clientY <= rect.top + rect.height &&
+      rect.left <= event.clientX &&
+      event.clientX <= rect.left + rect.width
+    );
+      if (!isDialogContent) dialog.close();
+    });
+  });
+})();
+
+function renderEventColorPicker() {
+  var el = document.getElementById('eventColorPicker');
+  if (!el) return;
+  el.innerHTML = EVENT_COLORS.map(function (c) {
+    return '<button type="button" class="color-chip ' + (state.newEventColorId === c.id ? 'active' : '') + '" onclick="selectEventColor(\'' + c.id + '\')">' +
+      '<span class="color-swatch" style="background:' + c.hex + ';"></span>' +
+      '<span>' + c.label + '</span>' +
+    '</button>';
+  }).join('');
+}
+
+function selectEventColor(colorId) {
+  state.newEventColorId = colorId;
+  renderEventColorPicker();
+}
+
+function toggleEventTimeInputs() {
+  var allDay = document.getElementById('evAllDay').checked;
+  document.getElementById('evTimeStartWrap').style.display = allDay ? 'none' : 'flex';
+  document.getElementById('evTimeEndWrap').style.display = allDay ? 'none' : 'flex';
+}
+
+function resetToNext7Days() {
+  state.scheduleMode = 'next7';
+  state.selectedDate = '';
+  var now = new Date();
+  state.calYear = now.getFullYear();
+  state.calMonth = now.getMonth() + 1;
+  loadScheduleAndTasks();
+}
+
+function submitNewEvent() {
+  var title = document.getElementById('evTitle').value.trim();
+  var date = document.getElementById('evDate').value;
+  var isAllDay = document.getElementById('evAllDay').checked;
+  var startTime = document.getElementById('evStartTime').value || '09:00';
+  var endTime = document.getElementById('evEndTime').value || '10:00';
+  var location = document.getElementById('evLocation').value.trim();
+  var calendarTarget = document.getElementById('evCalTarget').value;
+  var colorId = state.newEventColorId;
+
+  if (!title || !date) {
+    showToast('Title and date are required', false);
+    return;
+  }
+
+  var payload = { title: title, date: date, isAllDay: isAllDay, startTime: startTime, endTime: endTime, location: location, calendarTarget: calendarTarget, colorId: colorId };
+  setLoading(true, 'SAVING EVENT...');
+
+  if (!isAppsScript()) {
+    var meta = EVENT_COLORS.find(function (c) { return c.id === colorId; }) || EVENT_COLORS[0];
+    mockStore.events.push({
+      id: 'mock_' + Date.now(),
+      calendarTag: calendarTarget,
+      title: title,
+      dateKey: date,
+      dateDisplay: formatDDMMYYYY(date),
+      dayOfWeek: ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][new Date(date + 'T00:00:00').getDay()],
+      startTime: isAllDay ? 'ALL DAY' : startTime,
+      endTime: isAllDay ? '' : endTime,
+      isAllDay: isAllDay,
+      location: location,
+      colorId: colorId,
+      colorHex: colorId ? meta.hex : (calendarTarget === 'Personal' ? '#33B679' : '#039BE5')
+    });
+    closeEventModal();
+    setLoading(false, 'PREVIEW MODE');
+    showToast('Event added (Preview)', false);
+    loadScheduleAndTasks();
+    return;
+  }
+
+  getBackendRun()
+    .withSuccessHandler(function () {
+      closeEventModal();
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      showToast('Event saved to Google Calendar', false);
+      loadScheduleAndTasks();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'SAVE ERROR');
+      showToast('Save failed: ' + (err.message || err), false);
+    })
+    .createCalendarEvent(payload);
+}
+
+// Tasks Actions
+function switchTaskList(listId) {
+  if (!listId || listId === state.activeListId) return;
+  state.activeListId = listId;
+  setLoading(true, 'LOADING LIST...');
+
+  if (!isAppsScript()) {
+    state.tasks = (mockStore.tasksByList[listId] || []).slice();
+    updateNavCounts();
+    setLoading(false, 'PREVIEW MODE');
+    renderCurrentView();
+    return;
+  }
+
+  getBackendRun()
+    .withSuccessHandler(function (td) {
+      state.taskLists = td.lists || state.taskLists;
+      state.activeListId = td.activeListId || listId;
+      state.tasks = td.tasks || [];
+      updateNavCounts();
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'LIST ERROR');
+      showToast('List switch failed: ' + (err.message || err), false);
+    })
+    .getTaskListsAndTasks(listId);
+}
+
+function submitQuickTask() {
+  var titleEl = document.getElementById('quickTaskTitle');
+  var dueEl = document.getElementById('quickTaskDue');
+  var title = (titleEl ? titleEl.value : '').trim();
+  var due = dueEl ? dueEl.value : '';
+  if (!title) {
+    showToast('Enter a task title', false);
+    return;
+  }
+  var listId = state.activeListId;
+  setLoading(true, 'ADDING TASK...');
+
+  if (!isAppsScript()) {
+    var newTask = { id: 't_' + Date.now(), title: title, notes: '', due: due, dueDisplay: formatDDMMYYYY(due) };
+    if (!mockStore.tasksByList[listId]) mockStore.tasksByList[listId] = [];
+    mockStore.tasksByList[listId].unshift(newTask);
+    state.tasks = mockStore.tasksByList[listId].slice();
+    updateNavCounts();
+    setLoading(false, 'PREVIEW MODE');
+    showToast('Task added', false);
+    renderCurrentView();
+    return;
+  }
+
+  var runner = getBackendRun()
+    .withSuccessHandler(function () {
+      showToast('Task added', false);
+      loadScheduleAndTasks(listId);
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'ERROR');
+      showToast('Add failed: ' + (err.message || err), false);
+    });
+
+  if (typeof runner.createTask === 'function') {
+    runner.createTask(listId, { title: title, due: due, notes: '' });
+  } else if (typeof runner.addTaskItem === 'function') {
+    runner.addTaskItem(listId, { title: title, due: due, notes: '' });
+  }
+}
+
+function completeTaskItem(taskId) {
+  state.tasks = state.tasks.filter(function (t) { return t.id !== taskId; });
+  updateNavCounts();
+  renderCurrentView();
+  showToast('Task completed', false);
+  if (!isAppsScript()) {
+    mockStore.tasksByList[state.activeListId] = state.tasks.slice();
+    return;
+  }
+  if (typeof getBackendRun().completeTask === 'function') {
+    getBackendRun().completeTask(state.activeListId, taskId);
+  } else if (typeof getBackendRun().toggleTaskItem === 'function') {
+    getBackendRun().toggleTaskItem(state.activeListId, taskId);
+  }
+}
+
+function deleteTaskItem(taskId) {
+  state.tasks = state.tasks.filter(function (t) { return t.id !== taskId; });
+  updateNavCounts();
+  renderCurrentView();
+  showToast('Task deleted', false);
+  if (!isAppsScript()) {
+    mockStore.tasksByList[state.activeListId] = state.tasks.slice();
+    return;
+  }
+  getBackendRun().deleteTask(state.activeListId, taskId);
+}
+
+// ==========================================
+// 12. BOOTSTRAP & SERVICE WORKER
+// ==========================================
+consumeConnectHash();
+renderThemeSwitchers();
+updateConnectionUi();
+switchTab(state.activeTab);
+renderSidebarCalendar();
+hydrateUiCache();
+loadDashboardData();
+loadInboxEmails();
+loadScheduleAndTasks();
+
+if ('serviceWorker' in navigator && window.location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+}
