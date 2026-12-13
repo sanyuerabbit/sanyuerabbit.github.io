@@ -367,6 +367,7 @@ const state = {
   preferencesLoaded: false,
   desktopState: {
     layout: 'right',
+    autoHide: true,
     topMost: true,
     autoStart: false,
     hotkey: 'Alt+Q',
@@ -1908,6 +1909,7 @@ function initDesktopBridge() {
         if (data && data.type === 'desktopState') {
           state.desktopState = {
             layout: data.layout || 'right',
+            autoHide: data.autoHide !== false,
             topMost: Boolean(data.topMost),
             autoStart: Boolean(data.autoStart),
             hotkey: data.hotkey || 'Alt+Q',
@@ -2096,12 +2098,19 @@ function renderSettingsView(container) {
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
             '<span class="settings-row-label">Window Layout</span>' +
-            '<span class="settings-row-desc">Choose compact right-side drawer or wide centered workspace.</span>' +
+            '<span class="settings-row-desc">Right Edge Drawer docks on the right screen edge; Wide Center opens centered.</span>' +
           '</div>' +
           '<div class="action-group">' +
-            '<button type="button" class="btn btn-xs mono ' + (ds.layout !== 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'right\')">RIGHT DRAWER</button>' +
+            '<button type="button" class="btn btn-xs mono ' + (ds.layout !== 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'right\')">RIGHT EDGE</button>' +
             '<button type="button" class="btn btn-xs mono ' + (ds.layout === 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'wide\')">WIDE CENTER</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Edge Auto-Hide (QQ Style)</span>' +
+            '<span class="settings-row-desc">Tucks into a 5px crimson strip on the right edge; slides out when your mouse touches the edge.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ds.autoHide ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setAutoHide\', ' + (!ds.autoHide) + ')">' + (ds.autoHide ? 'ON' : 'OFF') + '</button>' +
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
