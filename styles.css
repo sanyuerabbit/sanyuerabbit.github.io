@@ -1440,3 +1440,105 @@ button, input, select, textarea {
   line-height: 1.5;
   margin-bottom: 12px;
 }
+
+/* ==========================================
+   12. SETTINGS VIEW
+   ========================================== */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.settings-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.settings-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.settings-row-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.hotkey-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pref-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px auto;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  flex-wrap: wrap;
+}
+
+.pref-topic {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pref-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.pref-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pref-weight {
+  min-width: 32px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.btn.is-active-settings {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+@container main (max-width: 520px) {
+  .pref-add-row {
+    grid-template-columns: 1fr;
+  }
+}

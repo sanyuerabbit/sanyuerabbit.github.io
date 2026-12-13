@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AI Butler" />
-  <title>AI Butler // Terminal v7.0</title>
+  <title>AI Butler // Terminal v7.1</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -47,16 +47,16 @@
             <span id="statusDot" class="status-dot"></span>
             <span>AI BUTLER</span>
           </div>
-          <div class="brand-sub mono">TERMINAL // v7.0 PWA</div>
+          <div class="brand-sub mono">TERMINAL // v7.1 PWA</div>
         </div>
 
-        <!-- Mobile Header Controls: API + THEME Popover + SYNC -->
+        <!-- Mobile Header Controls: THEME Popover + SETTINGS + SYNC -->
         <div class="mobile-header-actions">
-          <button id="mobileConnBtn" type="button" class="btn btn-xs mono" onclick="openConnectModal()">API</button>
           <button id="mobileThemeToggle" type="button" class="btn btn-xs mono" commandfor="mobileThemePopover" command="toggle-popover">
             <span class="status-dot" style="width:6px;height:6px;"></span>
             <span>THEME</span>
           </button>
+          <button id="mobileSettingsBtn" type="button" class="btn btn-xs mono" onclick="switchTab('settings')">SETTINGS</button>
           <button id="mobileRefreshBtn" type="button" class="btn btn-xs mono" onclick="refreshAll()">SYNC</button>
 
           <!-- Mobile Grouped Theme Popover (Native Top Layer + Light Dismiss) -->
@@ -90,12 +90,12 @@
       <!-- COMPACT MINI CALENDAR WIDGET -->
       <div id="sidebarCalendar" class="sidebar-cal"></div>
 
-      <!-- DESKTOP FOOTER: GROUPED COLOR-FAMILY THEME SWITCHER + API + SYNC -->
+      <!-- DESKTOP FOOTER: GROUPED COLOR-FAMILY THEME SWITCHER + SETTINGS + SYNC -->
       <div class="sidebar-footer">
         <div id="desktopThemePanel"></div>
         <div class="sidebar-conn-row mono">
           <span id="connStatusPill" class="conn-pill">PREVIEW</span>
-          <button type="button" class="btn btn-xs mono" onclick="openConnectModal()">API CONFIG</button>
+          <button id="desktopSettingsBtn" type="button" class="btn btn-xs mono" onclick="switchTab('settings')">SETTINGS</button>
         </div>
         <div class="sidebar-meta mono">
           <span>SYNC</span>

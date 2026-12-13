@@ -136,7 +136,10 @@ function createApiRunner(onSuccess, onFailure) {
     updateTask: true,
     completeTask: true,
     deleteTask: true,
-    moveTask: true
+    moveTask: true,
+    getPreferences: true,
+    upsertPreference: true,
+    deletePreference: true
   };
   var runner = {
     withSuccessHandler: function (fn) {
@@ -357,7 +360,19 @@ const state = {
 
   taskLists: [],
   activeListId: '',
-  tasks: []
+  tasks: [],
+
+  // Settings: Briefs Preferences & PC Desktop Tray State
+  preferences: [],
+  preferencesLoaded: false,
+  desktopState: {
+    layout: 'right',
+    topMost: true,
+    autoStart: false,
+    hotkey: 'Alt+Q',
+    hotkeyActive: true,
+    availableHotkeys: ['Alt+Q', 'Alt+Space', 'Alt+B', 'Ctrl+Alt+B', 'Ctrl+Shift+A']
+  }
 };
 
 // ==========================================
@@ -395,8 +410,10 @@ function renderThemeSwitchers() {
   var html = buildGroupedThemeHtml();
   var desktopEl = document.getElementById('desktopThemePanel');
   var mobileEl = document.getElementById('mobileThemePopover');
+  var settingsEl = document.getElementById('settingsThemePanel');
   if (desktopEl) desktopEl.innerHTML = html;
   if (mobileEl) mobileEl.innerHTML = html;
+  if (settingsEl) settingsEl.innerHTML = html;
 }
 
 function closeMobileThemePopover(returnFocus) {
@@ -657,18 +674,27 @@ function switchTab(tab) {
     var el = document.getElementById('nav' + t.charAt(0).toUpperCase() + t.slice(1));
     if (el) el.classList.toggle('active', t === tab);
   });
+  var deskSetBtn = document.getElementById('desktopSettingsBtn');
+  var mobSetBtn = document.getElementById('mobileSettingsBtn');
+  if (deskSetBtn) deskSetBtn.classList.toggle('is-active-settings', tab === 'settings');
+  if (mobSetBtn) mobSetBtn.classList.toggle('is-active-settings', tab === 'settings');
 
   var titles = {
     overview: 'OVERVIEW',
     alerts: 'ALERTS',
     inbox: 'INBOX',
     briefs: 'BRIEFS',
-    schedule: 'SCHEDULE'
+    schedule: 'SCHEDULE',
+    settings: 'SETTINGS'
   };
   document.getElementById('viewTitle').textContent = titles[tab] || 'TERMINAL';
 
   if (tab === 'schedule' && !state.scheduleLoaded) {
     loadScheduleAndTasks();
+  } else if (tab === 'settings') {
+    if (isDesktopTray()) sendDesktopCmd('getState');
+    if (!state.preferencesLoaded) loadPreferences();
+    renderCurrentView();
   } else {
     renderCurrentView();
   }
@@ -904,6 +930,7 @@ function renderCurrentView() {
   else if (state.activeTab === 'alerts') renderAlerts(container);
   else if (state.activeTab === 'inbox') renderInbox(container);
   else if (state.activeTab === 'briefs') renderBriefs(container);
+  else if (state.activeTab === 'settings') renderSettingsView(container);
   else renderScheduleView(container);
 }
 
@@ -1855,9 +1882,344 @@ function deleteTaskItem(taskId) {
 }
 
 // ==========================================
+// 11B. SETTINGS VIEW, DESKTOP TRAY BRIDGE & PREFERENCES
+// ==========================================
+function isDesktopTray() {
+  return Boolean(window.__AI_BUTLER_DESKTOP__ || (window.chrome && window.chrome.webview));
+}
+
+function sendDesktopCmd(cmd, value) {
+  try {
+    if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+      window.chrome.webview.postMessage({ cmd: cmd, value: value });
+    }
+  } catch (e) {}
+}
+
+function initDesktopBridge() {
+  if (!isDesktopTray()) return;
+  try {
+    if (window.chrome && window.chrome.webview && typeof window.chrome.webview.addEventListener === 'function') {
+      window.chrome.webview.addEventListener('message', function (ev) {
+        var data = ev && ev.data;
+        if (typeof data === 'string') {
+          try { data = JSON.parse(data); } catch (e) { return; }
+        }
+        if (data && data.type === 'desktopState') {
+          state.desktopState = {
+            layout: data.layout || 'right',
+            topMost: Boolean(data.topMost),
+            autoStart: Boolean(data.autoStart),
+            hotkey: data.hotkey || 'Alt+Q',
+            hotkeyActive: data.hotkeyActive !== false,
+            availableHotkeys: Array.isArray(data.availableHotkeys) ? data.availableHotkeys : state.desktopState.availableHotkeys
+          };
+          if (data.error) showToast(data.error, false);
+          if (state.activeTab === 'settings') renderCurrentView();
+        }
+      });
+      sendDesktopCmd('getState');
+    }
+  } catch (e) {}
+}
+
+function loadPreferences() {
+  if (!isAppsScript()) {
+    state.preferencesLoaded = true;
+    state.preferences = [
+      { topic: 'Singapore', weight: 10, lastActive: formatDDMMYYYY(getTodayIso()) },
+      { topic: 'Star Rail', weight: 12, lastActive: formatDDMMYYYY(getTodayIso()) },
+      { topic: 'ACG', weight: 9, lastActive: formatDDMMYYYY(getTodayIso()) }
+    ];
+    if (state.activeTab === 'settings') renderCurrentView();
+    return;
+  }
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.preferencesLoaded = true;
+      state.preferences = Array.isArray(list) ? list : [];
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Preferences load failed: ' + (err.message || err), false);
+    })
+    .getPreferences();
+}
+
+function submitNewPreference() {
+  var topicEl = document.getElementById('prefNewTopic');
+  var weightEl = document.getElementById('prefNewWeight');
+  var topic = topicEl ? topicEl.value.trim() : '';
+  var weight = weightEl ? (Number(weightEl.value) || 5) : 5;
+  if (!topic) {
+    showToast('Enter a topic name', false);
+    return;
+  }
+  if (!isAppsScript()) {
+    state.preferences = state.preferences.filter(function (p) { return p.topic.toLowerCase() !== topic.toLowerCase(); });
+    state.preferences.unshift({ topic: topic, weight: weight, lastActive: formatDDMMYYYY(getTodayIso()) });
+    showToast('Topic saved (Preview)', false);
+    renderCurrentView();
+    return;
+  }
+  setLoading(true, 'SAVING TOPIC...');
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.preferences = Array.isArray(list) ? list : state.preferences;
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      showToast('Preference saved to Google Sheet', false);
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'ERROR');
+      showToast('Save failed: ' + (err.message || err), false);
+    })
+    .upsertPreference(topic, weight);
+}
+
+function adjustPreferenceWeight(topic, delta) {
+  var found = state.preferences.find(function (p) { return p.topic === topic; });
+  if (!found) return;
+  var nextWeight = Math.max(0, (Number(found.weight) || 0) + delta);
+  found.weight = nextWeight;
+  state.preferences.sort(function (a, b) { return b.weight - a.weight; });
+  renderCurrentView();
+  if (!isAppsScript()) return;
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      if (Array.isArray(list)) state.preferences = list;
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Update failed: ' + (err.message || err), false);
+    })
+    .upsertPreference(topic, nextWeight);
+}
+
+function removePreference(topic) {
+  state.preferences = state.preferences.filter(function (p) { return p.topic !== topic; });
+  renderCurrentView();
+  showToast('Topic removed', false);
+  if (!isAppsScript()) return;
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      if (Array.isArray(list)) state.preferences = list;
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Delete failed: ' + (err.message || err), false);
+    })
+    .deletePreference(topic);
+}
+
+function saveSettingsApiConnection() {
+  var urlEl = document.getElementById('setApiUrl');
+  var tokEl = document.getElementById('setApiToken');
+  var apiUrl = urlEl ? urlEl.value.trim() : '';
+  var apiToken = tokEl ? tokEl.value.trim() : '';
+  if (!apiUrl || !apiToken) {
+    showToast('Both API URL and API Token are required', false);
+    return;
+  }
+  setLoading(true, 'TESTING CONNECTION...');
+  saveConnConfig(apiUrl, apiToken);
+  callRemoteApi('ping', [])
+    .then(function () {
+      updateConnectionUi();
+      showToast('Connected! Syncing live data...', false);
+      state.emailCache = {};
+      state.preferencesLoaded = false;
+      refreshAll();
+      loadPreferences();
+    })
+    .catch(function (err) {
+      setLoading(false, 'AUTH FAILED');
+      showToast('Connect failed: ' + (err.message || err), false);
+    });
+}
+
+function clearLocalUiCache() {
+  try {
+    localStorage.removeItem(CACHE_STORAGE_KEY);
+  } catch (e) {}
+  state.emailCache = {};
+  showToast('Local cache cleared', false);
+  refreshAll();
+}
+
+function copyDevicePairingLink() {
+  var c = getConnConfig();
+  if (!c.apiUrl || !c.apiToken) {
+    showToast('Connect API first before creating a pairing link', false);
+    return;
+  }
+  var payload = btoa(JSON.stringify({ u: c.apiUrl, t: c.apiToken }));
+  var baseUrl = window.location.origin + window.location.pathname;
+  var setupUrl = baseUrl + '#connect=' + encodeURIComponent(payload);
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(setupUrl)
+      .then(function () {
+        showToast('Setup link copied! Open it on your phone to auto-connect', false);
+      })
+      .catch(function () {
+        window.prompt('Copy this private one-tap setup link:', setupUrl);
+      });
+  } else {
+    window.prompt('Copy this private one-tap setup link:', setupUrl);
+  }
+}
+
+function renderSettingsView(container) {
+  var c = getConnConfig();
+  var connected = Boolean(c.apiUrl && c.apiToken);
+  var ds = state.desktopState;
+
+  var desktopSectionHtml = '';
+  if (isDesktopTray()) {
+    var hotkeyBtns = (ds.availableHotkeys || ['Alt+Q']).map(function (hk) {
+      var active = ds.hotkey === hk;
+      return '<button type="button" class="btn btn-xs mono ' + (active ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setHotkey\', \'' + escapeHtml(hk) + '\')">' + escapeHtml(hk) + '</button>';
+    }).join('');
+
+    desktopSectionHtml =
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">' +
+            '<span>DESKTOP TRAY</span>' +
+            '<span class="range-badge">PC ONLY</span>' +
+          '</div>' +
+          '<div class="action-group">' +
+            '<button type="button" class="btn btn-xs mono" onclick="sendDesktopCmd(\'hide\')">HIDE TO TRAY</button>' +
+            '<button type="button" class="btn btn-xs btn-danger mono" onclick="sendDesktopCmd(\'exit\')">EXIT APP</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Window Layout</span>' +
+            '<span class="settings-row-desc">Choose compact right-side drawer or wide centered workspace.</span>' +
+          '</div>' +
+          '<div class="action-group">' +
+            '<button type="button" class="btn btn-xs mono ' + (ds.layout !== 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'right\')">RIGHT DRAWER</button>' +
+            '<button type="button" class="btn btn-xs mono ' + (ds.layout === 'wide' ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setLayout\', \'wide\')">WIDE CENTER</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Always on Top</span>' +
+            '<span class="settings-row-desc">Keep AI Butler floating above other desktop windows.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ds.topMost ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setTopMost\', ' + (!ds.topMost) + ')">' + (ds.topMost ? 'ON' : 'OFF') + '</button>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Start with Windows</span>' +
+            '<span class="settings-row-desc">Launch automatically in the system tray when you sign in.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ds.autoStart ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setAutoStart\', ' + (!ds.autoStart) + ')">' + (ds.autoStart ? 'ON' : 'OFF') + '</button>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Global Toggle Hotkey</span>' +
+            '<span class="settings-row-desc">' + (ds.hotkeyActive ? 'Active: press ' + escapeHtml(ds.hotkey) + ' from anywhere.' : 'Selected hotkey conflicted with another app — pick another.') + '</span>' +
+          '</div>' +
+          '<div class="hotkey-group">' + hotkeyBtns + '</div>' +
+        '</div>' +
+      '</section>';
+  }
+
+  var prefsHtml = !state.preferencesLoaded
+    ? '<div class="empty-box mono">LOADING PREFERENCES...</div>'
+    : (!state.preferences.length
+        ? '<div class="empty-box mono">NO INTEREST TOPICS CONFIGURED</div>'
+        : '<div class="pref-list">' + state.preferences.map(function (p) {
+            var safeTopic = escapeHtml(p.topic);
+            var jsTopic = p.topic.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return '<div class="pref-row">' +
+              '<div>' +
+                '<div class="pref-topic">' + safeTopic + '</div>' +
+                (p.lastActive ? '<div class="pref-meta mono">LAST ACTIVE · ' + escapeHtml(p.lastActive) + '</div>' : '') +
+              '</div>' +
+              '<div class="pref-controls mono">' +
+                '<button type="button" class="btn btn-xs mono" onclick="adjustPreferenceWeight(\'' + jsTopic + '\', -1)">-1</button>' +
+                '<span class="pref-weight">' + escapeHtml(p.weight) + '</span>' +
+                '<button type="button" class="btn btn-xs mono" onclick="adjustPreferenceWeight(\'' + jsTopic + '\', 1)">+1</button>' +
+                '<button type="button" class="btn btn-xs btn-danger mono" onclick="removePreference(\'' + jsTopic + '\')">DEL</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') + '</div>');
+
+  container.innerHTML =
+    '<div class="overview-stack">' +
+      desktopSectionHtml +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">' +
+            '<span>API CONNECTION</span>' +
+            '<span class="range-badge">' + (connected ? 'LIVE API' : 'PREVIEW') + '</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="clearLocalUiCache()">CLEAR CACHE</button>' +
+        '</div>' +
+        '<p class="modal-hint">Stored strictly in this device\'s local browser storage. Never synced to GitHub.</p>' +
+        '<div class="form-grid">' +
+          '<div class="form-field full">' +
+            '<label class="field-label mono" for="setApiUrl">APPS SCRIPT API URL</label>' +
+            '<input id="setApiUrl" class="input mono" type="url" value="' + escapeHtml(c.apiUrl) + '" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />' +
+          '</div>' +
+          '<div class="form-field full">' +
+            '<label class="field-label mono" for="setApiToken">API TOKEN</label>' +
+            '<input id="setApiToken" class="input mono" type="password" value="' + escapeHtml(c.apiToken) + '" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />' +
+          '</div>' +
+        '</div>' +
+        '<div class="action-group" style="justify-content:space-between;">' +
+          '<button type="button" class="btn btn-sm btn-danger mono" onclick="disconnectTerminal()">DISCONNECT</button>' +
+          '<button type="button" class="btn btn-sm btn-accent mono" onclick="saveSettingsApiConnection()">CONNECT &amp; SYNC</button>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">DEVICE QUICK PAIRING</div>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">One-Tap Setup Link (Phone / New PC)</span>' +
+            '<span class="settings-row-desc">Copies a private link using a URL fragment (#connect=...) that auto-links your device and wipes itself from the address bar. Do not share publicly.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-sm btn-soft mono" ' + (connected ? '' : 'disabled') + ' onclick="copyDevicePairingLink()">COPY SETUP LINK</button>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">APPEARANCE // THEME</div>' +
+        '</div>' +
+        '<div id="settingsThemePanel">' + buildGroupedThemeHtml() + '</div>' +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">' +
+            '<span>BRIEFS INTEREST PREFERENCES</span>' +
+            '<span class="range-badge">CLOUD SYNCED</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="loadPreferences()">RELOAD</button>' +
+        '</div>' +
+        '<div class="pref-add-row">' +
+          '<input id="prefNewTopic" class="input" type="text" placeholder="Add topic (e.g. 新加坡本地, ACG)..." onkeydown="if(event.key===\'Enter\')submitNewPreference()" />' +
+          '<input id="prefNewWeight" class="input mono" type="number" min="1" max="100" value="8" placeholder="Weight" />' +
+          '<button type="button" class="btn btn-accent mono" onclick="submitNewPreference()">ADD</button>' +
+        '</div>' +
+        prefsHtml +
+      '</section>' +
+    '</div>';
+}
+
+// ==========================================
 // 12. BOOTSTRAP & SERVICE WORKER
 // ==========================================
 consumeConnectHash();
+initDesktopBridge();
 renderThemeSwitchers();
 updateConnectionUi();
 switchTab(state.activeTab);
