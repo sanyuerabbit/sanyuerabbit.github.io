@@ -848,6 +848,10 @@ button, input, select, textarea {
   border-left: 3px solid var(--accent);
 }
 
+.ov-row.is-read .ov-row-title {
+  color: var(--text-muted);
+}
+
 .ov-row-top {
   display: flex;
   align-items: center;

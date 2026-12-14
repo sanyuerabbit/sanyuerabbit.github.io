@@ -1033,7 +1033,7 @@ function renderOverview(container) {
     var briefsHtml = '<div class="ov-list">' + latestBriefs.map(function (b) {
       var isEmail = b.link && b.link.indexOf('mail.google.com') !== -1;
       var detailText = (b.fullContent && b.fullContent.trim()) ? b.fullContent : (b.summary || 'No details.');
-      return '<article class="ov-row">' +
+      return '<article class="ov-row" id="ov-br-card-' + b.rowIndex + '">' +
         '<div class="ov-row-top mono">' +
           '<div class="ov-row-meta">' +
             '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
@@ -1042,7 +1042,7 @@ function renderOverview(container) {
           '</div>' +
           '<div class="ov-row-actions">' +
             '<button id="ov-br-btn-' + b.rowIndex + '" type="button" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">READ</button>' +
-            '<button type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleBriefRead(' + b.rowIndex + ')">✓</button>' +
+            '<button id="ov-br-read-btn-' + b.rowIndex + '" type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleBriefRead(' + b.rowIndex + ')">✓</button>' +
           '</div>' +
         '</div>' +
         '<div class="ov-row-title" onclick="toggleOverviewBrief(' + b.rowIndex + ')">' + escapeHtml(b.title) + '</div>' +
@@ -1198,7 +1198,10 @@ function toggleOverviewAlert(rowIndex) {
   if (btn) btn.textContent = opening ? 'HIDE' : 'READ';
   if (opening) {
     var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
-    if (item && item.link) loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+    if (item && item.link) {
+      loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+      syncLinkedInboxReadLocal_(item.link);
+    }
   }
 }
 
@@ -1233,8 +1236,10 @@ function toggleOverviewBrief(rowIndex) {
     if (!item) return;
     if (item.link && item.link.indexOf('mail.google.com') !== -1 && bodyEl) {
       loadEmailBody('br_' + rowIndex, item.link, bodyEl);
+      syncLinkedInboxReadLocal_(item.link);
     }
     if (item.topic && isAppsScript()) getBackendRun().recordTopicClick(item.topic);
+    markBriefReadLocallyAndSync(rowIndex, 'ov-br-card-' + rowIndex, 'ov-br-read-btn-' + rowIndex, '↺');
   }
 }
 
@@ -1313,7 +1318,7 @@ function renderInbox(container) {
           (url ? '<a class="source-link mono" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">OPEN IN GMAIL ↗</a>' : '') +
         '</div>' +
         '<div class="action-group">' +
-          '<button class="btn btn-sm mono" onclick="toggleInboxReadStatus(\'' + tid + '\', ' + (item.isUnread ? 'true' : 'false') + ')">' + (item.isUnread ? 'MARK READ' : 'MARK UNREAD') + '</button>' +
+          '<button id="inb-read-btn-' + tid + '" class="btn btn-sm mono" onclick="toggleInboxReadStatus(\'' + tid + '\', ' + (item.isUnread ? 'true' : 'false') + ')">' + (item.isUnread ? 'MARK READ' : 'MARK UNREAD') + '</button>' +
           '<button class="btn btn-sm btn-danger mono" onclick="archiveInboxItem(\'' + tid + '\')">ARCHIVE</button>' +
         '</div>' +
       '</div>' +
@@ -1351,7 +1356,7 @@ function renderBriefs(container) {
       : '';
     var detailText = (item.fullContent && item.fullContent.trim()) ? item.fullContent : (item.summary || 'No details available.');
 
-    return '<article class="card ' + (isRead ? 'is-read' : '') + '">' +
+    return '<article class="card ' + (isRead ? 'is-read' : '') + '" id="br-card-' + item.rowIndex + '">' +
       '<div class="card-meta mono">' +
         '<div class="meta-tags">' +
           '<span class="tag tag-index">BR-' + pad2(idx + 1) + '</span>' +
@@ -1367,7 +1372,7 @@ function renderBriefs(container) {
           '<button id="br-btn-' + item.rowIndex + '" class="btn btn-sm btn-soft mono" onclick="toggleBriefBody(' + item.rowIndex + ')">EXPAND</button>' +
           (item.link ? '<a class="source-link mono" href="' + escapeHtml(item.link) + '" target="_blank" rel="noopener">' + (isEmail ? 'GMAIL ↗' : 'SOURCE ↗') + '</a>' : '') +
         '</div>' +
-        '<button class="btn btn-sm mono" onclick="toggleBriefRead(' + item.rowIndex + ')">' + (isRead ? 'UNDO' : 'MARK READ') + '</button>' +
+        '<button id="br-read-btn-' + item.rowIndex + '" class="btn btn-sm mono" onclick="toggleBriefRead(' + item.rowIndex + ')">' + (isRead ? 'UNDO' : 'MARK READ') + '</button>' +
       '</div>' +
       '<div id="br-panel-' + item.rowIndex + '" class="expand-panel">' +
         (isEmail
@@ -1455,6 +1460,24 @@ function mountInboxEmail(item, bodyEl) {
   }
 }
 
+function syncLinkedInboxReadLocal_(link) {
+  if (!link) return;
+  var m = String(link).match(/#(?:inbox|all|label\/[^\/]+)\/([a-zA-Z0-9]+)/);
+  if (!m || !m[1]) return;
+  var msgId = m[1];
+  var changed = false;
+  state.inbox.forEach(function (item) {
+    if (item.isUnread && (item.threadId === msgId || (item.gmailUrl && item.gmailUrl.indexOf(msgId) !== -1))) {
+      item.isUnread = false;
+      changed = true;
+    }
+  });
+  if (changed) {
+    updateNavCounts();
+    saveUiCache();
+  }
+}
+
 function markInboxReadLocallyAndSync(item, cardElementId) {
   item.isUnread = false;
   var cardEl = document.getElementById(cardElementId);
@@ -1463,12 +1486,36 @@ function markInboxReadLocallyAndSync(item, cardElementId) {
     var dot = cardEl.querySelector('.unread-dot');
     if (dot) dot.remove();
   }
+  var readBtn = document.getElementById('inb-read-btn-' + item.threadId);
+  if (readBtn) {
+    readBtn.textContent = 'MARK UNREAD';
+    readBtn.setAttribute('onclick', "toggleInboxReadStatus('" + escapeHtml(item.threadId) + "', false)");
+  }
   updateNavCounts();
+  saveUiCache();
   if (isAppsScript()) {
     getBackendRun().markEmailReadStatus(item.threadId, true);
   } else {
     var mItem = mockStore.inbox.find(function (m) { return m.threadId === item.threadId; });
     if (mItem) mItem.isUnread = false;
+  }
+}
+
+function markBriefReadLocallyAndSync(rowIndex, cardElementId, readBtnId, undoLabel) {
+  if (state.readBriefIds.has(rowIndex)) return;
+  state.readBriefIds.add(rowIndex);
+  state.lastDismissedBrief = rowIndex;
+  var cardEl = document.getElementById(cardElementId);
+  if (cardEl) cardEl.classList.add('is-read');
+  var readBtn = document.getElementById(readBtnId);
+  if (readBtn) {
+    readBtn.textContent = undoLabel || 'UNDO';
+    readBtn.setAttribute('title', 'Mark unread');
+  }
+  updateNavCounts();
+  saveUiCache();
+  if (isAppsScript()) {
+    getBackendRun().markBriefRead(rowIndex);
   }
 }
 
@@ -1525,13 +1572,19 @@ function toggleAlertBody(rowIndex) {
   btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
   if (opening) {
     var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
-    if (item && item.link) loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+    if (item && item.link) {
+      loadEmailBody('al_' + rowIndex, item.link, bodyEl);
+      syncLinkedInboxReadLocal_(item.link);
+    }
   }
 }
 
 function handleAlert(rowIndex) {
+  var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
+  if (item && item.link) syncLinkedInboxReadLocal_(item.link);
   state.alerts = state.alerts.filter(function (a) { return a.rowIndex !== rowIndex; });
   updateNavCounts();
+  saveUiCache();
   renderCurrentView();
   showToast('Alert marked handled', false);
   if (isAppsScript()) getBackendRun().markAlertHandled(rowIndex);
@@ -1550,8 +1603,10 @@ function toggleBriefBody(rowIndex) {
     if (!item) return;
     if (item.link && item.link.indexOf('mail.google.com') !== -1 && bodyEl) {
       loadEmailBody('br_' + rowIndex, item.link, bodyEl);
+      syncLinkedInboxReadLocal_(item.link);
     }
     if (item.topic && isAppsScript()) getBackendRun().recordTopicClick(item.topic);
+    markBriefReadLocallyAndSync(rowIndex, 'br-card-' + rowIndex, 'br-read-btn-' + rowIndex, 'UNDO');
   }
 }
 
@@ -2443,7 +2498,7 @@ function renderSettingsView(container) {
           '</div>' +
           '<button type="button" class="btn btn-xs mono" onclick="loadFeeds()">RELOAD</button>' +
         '</div>' +
-        '<p class="modal-hint">Supports both RSS 2.0 and Atom XML feeds. Daily brief selects 6–8 items (≥2 新加坡大事, ≥2 世界大事, 2–4 Lifestyle/Gaming/Tech) with URL deduplication.</p>' +
+        '<p class="modal-hint">Supports both RSS 2.0 and Atom XML feeds. Daily brief selects 6–9 items (新加坡大事 top priority incl. govt policy, ≥2 世界大事, plus balanced 本地生活/ODEX/ACG/Gaming/Tech) with URL deduplication.</p>' +
         '<div class="feed-add-grid">' +
           '<input id="feedNewName" class="input" type="text" placeholder="Feed name (e.g. Reuters World)..." />' +
           '<select id="feedNewCategory" class="select">' + feedCatOptsHtml + '</select>' +
