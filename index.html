@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Kuroneko System" />
-  <title>Kuroneko System // Terminal v7.6</title>
+  <title>Kuroneko System // Terminal v7.7</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -57,11 +57,14 @@
             <span id="statusDot" class="status-dot"></span>
             <span>KURONEKO SYSTEM</span>
           </div>
-          <div class="brand-sub mono">TERMINAL // v7.6 PWA</div>
+          <div class="brand-sub mono">TERMINAL // v7.7 PWA</div>
         </div>
 
-        <!-- Mobile Header Controls: THEME Popover + SETTINGS + SYNC -->
+        <!-- Mobile Header Controls: Lounging Cat + THEME Popover + SETTINGS + SYNC -->
         <div class="mobile-header-actions">
+          <div id="mobileLoungeCat" class="cat-mobile-lounge" title="Kuroneko Lounge (L1 / L4) // Click to switch pose">
+            <div class="cat-lounge-actor" aria-hidden="true"></div>
+          </div>
           <button id="mobileThemeToggle" type="button" class="btn btn-xs mono" commandfor="mobileThemePopover" command="toggle-popover">
             <span class="status-dot" style="width:6px;height:6px;"></span>
             <span>THEME</span>
@@ -100,8 +103,11 @@
       <!-- COMPACT MINI CALENDAR WIDGET -->
       <div id="sidebarCalendar" class="sidebar-cal"></div>
 
-      <!-- DESKTOP FOOTER: GROUPED COLOR-FAMILY THEME SWITCHER + SETTINGS + SYNC -->
+      <!-- DESKTOP FOOTER: PIXEL CAT ROOFTOP LOUNGE + THEME SWITCHER + SETTINGS + SYNC -->
       <div class="sidebar-footer">
+        <div id="sidebarCatTrack" class="cat-track cat-track-sidebar" title="Kuroneko Lounge (L1 / L4) // Click to switch pose">
+          <div class="cat-lounge-actor" aria-hidden="true"></div>
+        </div>
         <div id="desktopThemePanel"></div>
         <div class="sidebar-conn-row mono">
           <span id="connStatusPill" class="conn-pill">PREVIEW</span>
@@ -120,6 +126,9 @@
         <div class="topbar-left">
           <h1 id="viewTitle" class="view-title mono">OVERVIEW</h1>
           <span id="statusText" class="status-text mono">READY</span>
+        </div>
+        <div id="topbarCatTrack" class="cat-track cat-track-topbar" title="Kuroneko V2-C // Click ground to guide">
+          <div class="cat-actor" aria-hidden="true"></div>
         </div>
         <button id="refreshBtn" class="btn mono desktop-refresh-btn" onclick="refreshAll()">REFRESH</button>
       </header>

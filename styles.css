@@ -24,6 +24,9 @@
   --danger: #d92626;
   --danger-soft: rgba(217, 38, 38, 0.10);
   --danger-border: rgba(217, 38, 38, 0.55);
+
+  --cat-fur: #111111;
+  --cat-rim: transparent;
 }
 
 [data-theme="bauhaus-dark"] {
@@ -48,6 +51,9 @@
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.16);
   --danger-border: rgba(248, 113, 113, 0.55);
+
+  --cat-fur: #0f1012;
+  --cat-rim: #5c626b;
 }
 
 [data-theme="cobalt-light"] {
@@ -72,6 +78,9 @@
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.09);
   --danger-border: rgba(220, 38, 38, 0.50);
+
+  --cat-fur: #0f172a;
+  --cat-rim: transparent;
 }
 
 [data-theme="cobalt"] {
@@ -96,6 +105,9 @@
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --danger-border: rgba(248, 113, 113, 0.55);
+
+  --cat-fur: #080e17;
+  --cat-rim: #3b5f91;
 }
 
 [data-theme="classic"] {
@@ -120,6 +132,9 @@
   --danger: #e06c75;
   --danger-soft: rgba(224, 108, 117, 0.14);
   --danger-border: rgba(224, 108, 117, 0.55);
+
+  --cat-fur: #0b0c12;
+  --cat-rim: #4f5673;
 }
 
 /* ==========================================
@@ -176,6 +191,7 @@ button, input, select, textarea {
   top: 0;
   height: 100vh;
   height: 100dvh;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px 14px;
@@ -317,7 +333,7 @@ button, input, select, textarea {
 }
 
 .cal-day {
-  aspect-ratio: 1;
+  height: 27px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -379,8 +395,8 @@ button, input, select, textarea {
    ========================================== */
 .sidebar-footer {
   margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  padding-top: 0;
+  border-top: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1342,6 +1358,7 @@ button, input, select, textarea {
 
   .mobile-header-actions {
     display: flex;
+    align-self: stretch;
   }
 
   .nav-list {
@@ -1370,7 +1387,8 @@ button, input, select, textarea {
 
   .sidebar-cal,
   .sidebar-footer,
-  .desktop-refresh-btn {
+  .desktop-refresh-btn,
+  .cat-track-sidebar {
     display: none !important;
   }
 
@@ -1553,5 +1571,149 @@ button, input, select, textarea {
 @container main (max-width: 520px) {
   .pref-add-row {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================
+   12. KURONEKO V2-C PIXEL PATROL TRACKS
+   ========================================== */
+.cat-track {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cat-track-sidebar {
+  width: 100%;
+  height: 34px;
+  margin-bottom: -8px;
+  overflow: visible;
+  z-index: 5;
+}
+
+.cat-track-topbar {
+  flex: 1 1 96px;
+  min-width: 72px;
+  height: 38px;
+  align-self: flex-end;
+  margin-bottom: -12px;
+}
+
+.cat-actor {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  line-height: 0;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.cat-lounge-actor {
+  position: absolute;
+  left: 52%;
+  bottom: 0;
+  transform: translateX(-50%);
+  line-height: 0;
+  pointer-events: none;
+  contain: layout style;
+}
+
+.cat-lounge-actor.is-l1 .cat-pixel-svg {
+  width: 50px;
+  height: 32px;
+}
+
+.cat-lounge-actor.is-l4 {
+  bottom: -18px;
+}
+
+.cat-lounge-actor.is-l4 .cat-pixel-svg {
+  width: 54px;
+  height: 45px;
+}
+
+.cat-mobile-lounge {
+  position: relative;
+  align-self: flex-end;
+  margin-bottom: -8px;
+  width: 42px;
+  height: 24px;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+  overflow: visible;
+  z-index: 20;
+}
+
+.cat-mobile-lounge .cat-lounge-actor {
+  left: 50%;
+  bottom: 0;
+}
+
+.cat-mobile-lounge .cat-lounge-actor.is-l1 .cat-pixel-svg {
+  width: 39px;
+  height: 25px;
+}
+
+.cat-mobile-lounge .cat-lounge-actor.is-l4 {
+  bottom: -14px;
+}
+
+.cat-mobile-lounge .cat-lounge-actor.is-l4 .cat-pixel-svg {
+  width: 42px;
+  height: 35px;
+}
+
+@media (max-width: 419px) {
+  .mobile-header-actions {
+    gap: 4px;
+  }
+
+  .cat-mobile-lounge {
+    width: 36px;
+    height: 21px;
+  }
+
+  .cat-mobile-lounge .cat-lounge-actor.is-l1 .cat-pixel-svg {
+    width: 33px;
+    height: 21px;
+  }
+
+  .cat-mobile-lounge .cat-lounge-actor.is-l4 {
+    bottom: -12px;
+  }
+
+  .cat-mobile-lounge .cat-lounge-actor.is-l4 .cat-pixel-svg {
+    width: 36px;
+    height: 30px;
+  }
+}
+
+.cat-pixel-svg {
+  display: block;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
+}
+
+.cat-track-topbar .cat-pixel-svg {
+  width: 45px;
+  height: 36px;
+}
+
+@media (max-width: 767px) {
+  .topbar {
+    flex-wrap: nowrap;
+  }
+
+  .cat-track-topbar {
+    height: 32px;
+    min-width: 68px;
+  }
+
+  .cat-track-topbar .cat-pixel-svg {
+    width: 38px;
+    height: 30px;
   }
 }

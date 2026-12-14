@@ -528,6 +528,7 @@ function setLoading(isLoading, msg) {
   if (btn) btn.disabled = isLoading;
   if (mBtn) mBtn.disabled = isLoading;
   if (msg && statusEl) statusEl.textContent = msg;
+  if (window.kuronekoPatrol) window.kuronekoPatrol.setBusy(Boolean(isLoading));
 }
 
 function showToast(msg, withUndo) {
@@ -544,10 +545,14 @@ function showToast(msg, withUndo) {
 }
 
 function updateNavCounts() {
+  var prevAlerts = Number(document.getElementById('countAlerts').textContent || '0');
   document.getElementById('countAlerts').textContent = state.alerts.length;
   document.getElementById('countInbox').textContent = state.inbox.filter(function (m) { return m.isUnread; }).length;
   document.getElementById('countBriefs').textContent = state.briefs.filter(function (b) { return !state.readBriefIds.has(b.rowIndex); }).length;
   document.getElementById('countTasks').textContent = state.tasks.length;
+  if (state.alerts.length > prevAlerts && window.kuronekoPatrol) {
+    window.kuronekoPatrol.triggerAlert(2800);
+  }
 }
 
 // ==========================================
@@ -2243,11 +2248,420 @@ function renderSettingsView(container) {
 }
 
 // ==========================================
+// 11.5 KURONEKO V2-C PIXEL PATROL CATS
+// ==========================================
+var kuronekoPatrol = (function initKuronekoPatrol() {
+  var HEAD_A = [
+    '....................',
+    '....................',
+    '...KK...............',
+    '..KK........K...K...',
+    '..K.........KK.KK...',
+    '..K........KKKKKKK..',
+    '..KK.......KKKKKKKK.',
+    '...KK......KKKKKKKK.',
+    '....KK.....KKKKKKK..'
+  ];
+  var HEAD_B = [
+    '....................',
+    '....................',
+    '....KK..............',
+    '...KK.......K...K...',
+    '...K........KK.KK...',
+    '...K.......KKKKKKK..',
+    '...KK......KKKKKKKK.',
+    '....KK.....KKKKKKKK.',
+    '....KK.....KKKKKKK..'
+  ];
+  var HEAD_ALERT = [
+    '....................',
+    '...K................',
+    '...K................',
+    '...K........K...K...',
+    '...K........KK.KK...',
+    '...K.......KKKKKKK..',
+    '...K.......KKKKKKKK.',
+    '...KK......KKKKKKKK.',
+    '....KK.....KKKKKKK..'
+  ];
+  var TORSO_A = [
+    '.....KKKKKKKKKTTT...',
+    '.....KKKKKKKKKTK....',
+    '.....KKKKKKKTTKK....',
+    '......KKKKKKKKKK....'
+  ];
+  var TORSO_B = [
+    '.....KKKKKKKKKTTT...',
+    '.....KKKKKKKKKTK....',
+    '.....KKKKKKKKTKK....',
+    '......KKKKKKTKKK....'
+  ];
+  var WALK_LEGS = [
+    ['......KKK....KKK....', '.....K..K...K..K....', '.....K..KK..K...K...'],
+    ['......KKK....KKK....', '......K.K....K.K....', '......KK......KK....'],
+    ['......KKK....KKK....', '.......KK...KK......', '......K.K...K.K.....'],
+    ['......KKK....KKK....', '.....K.K.....K.K....', '.......KK...KK......']
+  ];
+  var IDLE_LEGS = [
+    ['......KK......KK....', '......KK......KK....', '......KK......KK....'],
+    ['......KK......KK....', '......KK......KK....', '......KK......KK....']
+  ];
+  var ALERT_LEGS = [
+    ['......KK......KK....', '.....KK........KK...', '.....KK........KK...']
+  ];
+
+  function buildSvg(rows) {
+    var h = rows.length;
+    var w = rows[0].length;
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    var rimRects = '';
+    var bodyRects = '';
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var ch = rows[y][x];
+        if (ch === '.') {
+          for (var d = 0; d < 4; d++) {
+            var ny = y + dirs[d][1];
+            var nx = x + dirs[d][0];
+            if (ny >= 0 && ny < h && nx >= 0 && nx < w && rows[ny][nx] !== '.') {
+              rimRects += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="var(--cat-rim)"/>';
+              break;
+            }
+          }
+        } else {
+          var fill = ch === 'T' ? 'var(--accent)' : 'var(--cat-fur)';
+          bodyRects += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + fill + '"/>';
+        }
+      }
+    }
+    return '<svg class="cat-pixel-svg" viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">' + rimRects + bodyRects + '</svg>';
+  }
+
+  var FRAMES = {
+    walk: WALK_LEGS.map(function (legs, i) {
+      return buildSvg((i % 2 === 0 ? HEAD_A : HEAD_B).concat(i % 2 === 0 ? TORSO_A : TORSO_B, legs));
+    }),
+    idle: IDLE_LEGS.map(function (legs, i) {
+      return buildSvg((i % 2 === 0 ? HEAD_A : HEAD_B).concat(TORSO_B, legs));
+    }),
+    alert: ALERT_LEGS.map(function (legs) {
+      return buildSvg(HEAD_ALERT.concat(TORSO_A, legs));
+    })
+  };
+
+  // Stationary rooftop lounging poses for #sidebarCatTrack (L1: upright tail sway, L4: roof-edge J-hook dangling tail)
+  var L1_BODY = [
+    '.....KKKKKKKKKTTT.....',
+    '....KKKKKKKKKKTKK.....',
+    '....KKKKKKKKTTKKKK....',
+    '....KKKKKKKKKKKKKKK...',
+    '.....KKKKKKKKKKKKKKK..'
+  ];
+  var L1_TAIL_L = [
+    '......................',
+    '......................',
+    '..KK..................',
+    '.KK..........K...K....',
+    '.K...........KK.KK....',
+    '.K..........KKKKKKK...',
+    '.KK.........KKKKKKKK..',
+    '..KK........KKKKKKKK..',
+    '...KK.......KKKKKKK...'
+  ];
+  var L1_TAIL_M = [
+    '......................',
+    '......................',
+    '...KK.................',
+    '..KK.........K...K....',
+    '..K..........KK.KK....',
+    '..K.........KKKKKKK...',
+    '..KK........KKKKKKKK..',
+    '...KK.......KKKKKKKK..',
+    '....KK......KKKKKKK...'
+  ];
+  var L1_TAIL_R = [
+    '......................',
+    '......................',
+    '.....KK...............',
+    '....KK.......K...K....',
+    '....K........KK.KK....',
+    '...KK.......KKKKKKK...',
+    '...K........KKKKKKKK..',
+    '...KK.......KKKKKKKK..',
+    '....KK......KKKKKKK...'
+  ];
+  var L4_UPPER = [
+    '........................',
+    '........................',
+    '..............K...K.....',
+    '..............KK.KK.....',
+    '.............KKKKKKK....',
+    '.............KKKKKKKK...',
+    '.............KKKKKKKK...',
+    '.............KKKKKKK....',
+    '......KKKKKKKKKTTT......',
+    '.....KKKKKKKKKKTKK......',
+    '....KKKKKKKKKTTKKKKKK...',
+    '....KKKKKKKKKKKKKKKKKK..'
+  ];
+  var L4_DROP_L = [
+    '...KK...................',
+    '..KK....................',
+    '..K.....................',
+    '.KK.....................',
+    '.KK.....................',
+    '..KK....................',
+    '...K....................',
+    '........................'
+  ];
+  var L4_DROP_M = [
+    '...KK...................',
+    '...K....................',
+    '..KK....................',
+    '..K.....................',
+    '..KK....................',
+    '...KK...................',
+    '....KK..................',
+    '........................'
+  ];
+  var L4_DROP_R = [
+    '...KK...................',
+    '...KK...................',
+    '....K...................',
+    '....KK..................',
+    '.....K..................',
+    '.....KK.................',
+    '......K.................',
+    '........................'
+  ];
+  var LOUNGE_FRAMES = {
+    l1: [L1_TAIL_L, L1_TAIL_M, L1_TAIL_R, L1_TAIL_M].map(function (t) { return buildSvg(t.concat(L1_BODY)); }),
+    l4: [L4_DROP_L, L4_DROP_M, L4_DROP_R, L4_DROP_M].map(function (d) { return buildSvg(L4_UPPER.concat(d)); })
+  };
+
+  var isBusy = false;
+  var globalAlertUntil = 0;
+  var actors = [];
+  var loungeHosts = [];
+  var loungeState = {
+    pose: Math.random() < 0.5 ? 'l1' : 'l4',
+    frameTick: 1,
+    frameAccum: 0,
+    fastUntil: 0,
+    lastSvg: ''
+  };
+  var rafId = 0;
+  var lastTs = 0;
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function applyLoungePose(pose) {
+    loungeState.pose = pose;
+    var svg = LOUNGE_FRAMES[pose][loungeState.frameTick % 4];
+    loungeState.lastSvg = svg;
+    for (var i = 0; i < loungeHosts.length; i++) {
+      var h = loungeHosts[i];
+      h.el.classList.toggle('is-l1', pose === 'l1');
+      h.el.classList.toggle('is-l4', pose === 'l4');
+      h.el.innerHTML = svg;
+      h.track.setAttribute('title', 'Kuroneko Lounge (' + pose.toUpperCase() + ') // Click to switch L1 / L4');
+    }
+  }
+
+  function registerLounge(trackId) {
+    var track = document.getElementById(trackId);
+    if (!track) return;
+    var el = track.querySelector('.cat-lounge-actor');
+    if (!el) return;
+
+    loungeHosts.push({ track: track, el: el });
+    track.addEventListener('click', function () {
+      loungeState.fastUntil = performance.now() + 1800;
+      loungeState.frameAccum = 0;
+      applyLoungePose(loungeState.pose === 'l1' ? 'l4' : 'l1');
+    });
+  }
+
+  function registerTrack(trackId, opts) {
+    var track = document.getElementById(trackId);
+    if (!track) return;
+    var el = track.querySelector('.cat-actor');
+    if (!el) return;
+
+    var actor = {
+      track: track,
+      el: el,
+      x: opts.startX || 12,
+      dir: opts.dir || 1,
+      speedWalk: opts.speedWalk || 0.028,
+      speedBusy: opts.speedBusy || 0.068,
+      targetX: null,
+      pauseUntil: 0,
+      nextPauseAt: performance.now() + (opts.firstPauseMs || 6500),
+      alertUntil: 0,
+      frameTick: opts.phase || 0,
+      frameAccum: 0,
+      lastSvg: ''
+    };
+
+    track.addEventListener('click', function (e) {
+      var rect = track.getBoundingClientRect();
+      var clickX = e.clientX - rect.left;
+      var spriteW = el.offsetWidth || 30;
+      var now = performance.now();
+      // Clicking directly on the cat triggers a brief playful alert perk-up
+      if (clickX >= actor.x - 4 && clickX <= actor.x + spriteW + 4) {
+        actor.alertUntil = now + 1200;
+        actor.targetX = null;
+        return;
+      }
+      var maxX = Math.max(4, rect.width - spriteW - 4);
+      actor.targetX = Math.max(4, Math.min(maxX, clickX - spriteW / 2));
+      actor.pauseUntil = 0;
+      actor.alertUntil = 0;
+    });
+
+    el.innerHTML = FRAMES.idle[0];
+    actor.lastSvg = FRAMES.idle[0];
+    el.style.transform = 'translate3d(' + Math.round(actor.x) + 'px,0,0) scaleX(' + actor.dir + ')';
+    actors.push(actor);
+  }
+
+  function step(ts) {
+    if (!lastTs) lastTs = ts;
+    var dt = Math.min(50, Math.max(0, ts - lastTs));
+    lastTs = ts;
+
+    for (var i = 0; i < actors.length; i++) {
+      var a = actors[i];
+      var trackW = a.track.clientWidth;
+      if (!trackW) continue;
+      var spriteW = a.el.offsetWidth || 30;
+      var minX = 4;
+      var maxX = Math.max(minX, trackW - spriteW - 4);
+      if (a.x > maxX) a.x = maxX;
+
+      var mode = 'walk';
+      if (ts < globalAlertUntil || ts < a.alertUntil) {
+        mode = 'alert';
+      } else if (isBusy) {
+        mode = 'busy';
+      } else if (a.targetX === null && ts < a.pauseUntil) {
+        mode = 'idle';
+      } else if (a.targetX === null && ts >= a.nextPauseAt && maxX > minX + 16) {
+        a.pauseUntil = ts + 1600 + ((i * 700 + Math.floor(ts) % 1400));
+        a.nextPauseAt = a.pauseUntil + 6500 + (i * 2300);
+        mode = 'idle';
+      }
+
+      var stepMs = mode === 'busy' ? 115 : (mode === 'walk' ? 200 : 480);
+      a.frameAccum += dt;
+      if (a.frameAccum >= stepMs) {
+        a.frameAccum = 0;
+        a.frameTick = (a.frameTick + 1) % 8;
+      }
+
+      if (mode === 'walk' || mode === 'busy') {
+        var spd = mode === 'busy' ? a.speedBusy : (a.targetX !== null ? a.speedWalk * 1.65 : a.speedWalk);
+        if (a.targetX !== null) {
+          var diff = a.targetX - a.x;
+          if (Math.abs(diff) <= 2.5) {
+            a.x = a.targetX;
+            a.targetX = null;
+            a.pauseUntil = ts + 1400;
+            a.nextPauseAt = ts + 7500;
+          } else {
+            a.dir = diff > 0 ? 1 : -1;
+            a.x += a.dir * spd * dt;
+          }
+        } else if (maxX > minX + 2) {
+          a.x += a.dir * spd * dt;
+          if (a.x >= maxX) {
+            a.x = maxX;
+            a.dir = -1;
+          } else if (a.x <= minX) {
+            a.x = minX;
+            a.dir = 1;
+          }
+        }
+      }
+
+      var seq = mode === 'alert' ? FRAMES.alert : (mode === 'idle' ? FRAMES.idle : FRAMES.walk);
+      var svg = seq[a.frameTick % seq.length];
+      if (svg !== a.lastSvg) {
+        a.el.innerHTML = svg;
+        a.lastSvg = svg;
+      }
+      a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,0,0) scaleX(' + a.dir + ')';
+    }
+
+    if (loungeHosts.length > 0) {
+      var anyVisible = false;
+      for (var j = 0; j < loungeHosts.length; j++) {
+        if (loungeHosts[j].track.clientWidth > 0) { anyVisible = true; break; }
+      }
+      if (anyVisible) {
+        var lStepMs = (isBusy || ts < globalAlertUntil || ts < loungeState.fastUntil) ? 240 : 560;
+        loungeState.frameAccum += dt;
+        if (loungeState.frameAccum >= lStepMs) {
+          loungeState.frameAccum = 0;
+          loungeState.frameTick = (loungeState.frameTick + 1) % 4;
+          var lSvg = LOUNGE_FRAMES[loungeState.pose][loungeState.frameTick];
+          if (lSvg !== loungeState.lastSvg) {
+            loungeState.lastSvg = lSvg;
+            for (var k = 0; k < loungeHosts.length; k++) {
+              if (loungeHosts[k].track.clientWidth > 0) {
+                loungeHosts[k].el.innerHTML = lSvg;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    rafId = requestAnimationFrame(step);
+  }
+
+  function start() {
+    if (actors.length === 0) {
+      registerTrack('topbarCatTrack', { startX: 48, dir: -1, speedWalk: 0.032, speedBusy: 0.078, firstPauseMs: 8500, phase: 2 });
+    }
+    if (loungeHosts.length === 0) {
+      registerLounge('sidebarCatTrack');
+      registerLounge('mobileLoungeCat');
+      applyLoungePose(loungeState.pose);
+    }
+    if (reducedMotion || rafId) return;
+    lastTs = 0;
+    rafId = requestAnimationFrame(step);
+  }
+
+  function stop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stop();
+    else start();
+  });
+
+  return {
+    start: start,
+    setBusy: function (busy) { isBusy = Boolean(busy); },
+    triggerAlert: function (ms) { globalAlertUntil = performance.now() + (ms || 2500); }
+  };
+})();
+window.kuronekoPatrol = kuronekoPatrol;
+
+// ==========================================
 // 12. BOOTSTRAP & SERVICE WORKER
 // ==========================================
 consumeConnectHash();
 initDesktopBridge();
 renderThemeSwitchers();
+kuronekoPatrol.start();
 updateConnectionUi();
 switchTab(state.activeTab);
 renderSidebarCalendar();
