@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta id="metaThemeColor" name="theme-color" content="#f4f3ef" />
+  <meta id="metaColorScheme" name="color-scheme" content="only light" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="AI Butler" />
@@ -21,12 +22,21 @@
         'cobalt': '#0c1624',
         'classic': '#121318'
       };
+      var schemeMap = {
+        'bauhaus': 'only light',
+        'bauhaus-dark': 'only dark',
+        'cobalt-light': 'only light',
+        'cobalt': 'only dark',
+        'classic': 'only dark'
+      };
       try {
         var saved = localStorage.getItem('ai_butler_theme_v6');
         var theme = bgMap[saved] ? saved : 'bauhaus';
         document.documentElement.setAttribute('data-theme', theme);
         var meta = document.getElementById('metaThemeColor');
         if (meta) meta.setAttribute('content', bgMap[theme]);
+        var metaScheme = document.getElementById('metaColorScheme');
+        if (metaScheme) metaScheme.setAttribute('content', schemeMap[theme]);
       } catch (e) {
         document.documentElement.setAttribute('data-theme', 'bauhaus');
       }

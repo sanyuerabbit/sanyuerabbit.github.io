@@ -54,6 +54,13 @@ const THEME_BG_MAP = {
   'cobalt': '#0c1624',
   'classic': '#121318'
 };
+const THEME_SCHEME_MAP = {
+  'bauhaus': 'only light',
+  'bauhaus-dark': 'only dark',
+  'cobalt-light': 'only light',
+  'cobalt': 'only dark',
+  'classic': 'only dark'
+};
 
 function getConnConfig() {
   try {
@@ -440,6 +447,8 @@ function setTheme(themeId) {
   document.documentElement.setAttribute('data-theme', target);
   var metaTheme = document.getElementById('metaThemeColor');
   if (metaTheme && THEME_BG_MAP[target]) metaTheme.setAttribute('content', THEME_BG_MAP[target]);
+  var metaScheme = document.getElementById('metaColorScheme');
+  if (metaScheme && THEME_SCHEME_MAP[target]) metaScheme.setAttribute('content', THEME_SCHEME_MAP[target]);
   try {
     localStorage.setItem(THEME_STORAGE_KEY, target);
   } catch (e) {}

@@ -3,7 +3,7 @@
    ========================================== */
 :root,
 [data-theme="bauhaus"] {
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #f4f3ef;
   --surface: #ffffff;
   --surface-alt: #f8f7f3;
@@ -27,7 +27,7 @@
 }
 
 [data-theme="bauhaus-dark"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --bg: #232426;
   --surface: #2c2e31;
   --surface-alt: #33363a;
@@ -51,7 +51,7 @@
 }
 
 [data-theme="cobalt-light"] {
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #eef3f8;
   --surface: #ffffff;
   --surface-alt: #f5f8fc;
@@ -75,7 +75,7 @@
 }
 
 [data-theme="cobalt"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --bg: #0c1624;
   --surface: #122136;
   --surface-alt: #182b45;
@@ -99,7 +99,7 @@
 }
 
 [data-theme="classic"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   --bg: #121318;
   --surface: #1b1d26;
   --surface-alt: #222531;
@@ -129,6 +129,11 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--text);
 }
 
 body {
