@@ -146,7 +146,12 @@ function createApiRunner(onSuccess, onFailure) {
     moveTask: true,
     getPreferences: true,
     upsertPreference: true,
-    deletePreference: true
+    deletePreference: true,
+    getFeeds: true,
+    upsertFeed: true,
+    toggleFeed: true,
+    deleteFeed: true,
+    testFeed: true
   };
   var runner = {
     withSuccessHandler: function (fn) {
@@ -373,9 +378,12 @@ const state = {
   activeListId: '',
   tasks: [],
 
-  // Settings: Briefs Preferences & PC Desktop Tray State
+  // Settings: Briefs Preferences, RSS Feeds & PC Desktop Tray State
   preferences: [],
   preferencesLoaded: false,
+  feeds: [],
+  feedsLoaded: false,
+  testingFeedUrl: '',
   desktopState: {
     layout: 'right',
     autoHide: true,
@@ -713,6 +721,7 @@ function switchTab(tab) {
   } else if (tab === 'settings') {
     if (isDesktopTray()) sendDesktopCmd('getState');
     if (!state.preferencesLoaded) loadPreferences();
+    if (!state.feedsLoaded) loadFeeds();
     renderCurrentView();
   } else {
     renderCurrentView();
@@ -954,7 +963,7 @@ function renderCurrentView() {
 }
 
 // ==========================================
-// 9. OVERVIEW MODULE (4-CARD SMOOTH SCROLL)
+// 9. OVERVIEW MODULE (COMPACT DIGEST + DYNAMIC HIDE)
 // ==========================================
 function scrollToSection(sectionId) {
   var target = document.getElementById(sectionId);
@@ -963,6 +972,14 @@ function scrollToSection(sectionId) {
   target.classList.remove('section-flash');
   void target.offsetWidth;
   target.classList.add('section-flash');
+}
+
+function handleOverviewMetricClick(sectionId, fallbackTab) {
+  if (document.getElementById(sectionId)) {
+    scrollToSection(sectionId);
+  } else if (fallbackTab) {
+    switchTab(fallbackTab);
+  }
 }
 
 function renderOverview(container) {
@@ -978,184 +995,196 @@ function renderOverview(container) {
   var unreadBriefsAll = state.briefs.filter(function (b) { return !state.readBriefIds.has(b.rowIndex); });
   var latestBriefs = unreadBriefsAll.slice(0, 3);
 
-  var alertsHtml = urgentAlerts.length === 0
-    ? '<div class="empty-box mono">NO PENDING ALERTS</div>'
-    : '<div class="event-list">' + urgentAlerts.map(function (item, idx) {
-        return '<article class="card is-alert" style="padding:12px 14px;">' +
-          '<div class="card-meta mono" style="margin-bottom:5px;">' +
-            '<div class="meta-tags">' +
-              '<span class="tag tag-index">AL-' + pad2(idx + 1) + '</span>' +
-              '<span class="tag tag-accent">' + escapeHtml(item.type) + '</span>' +
-            '</div>' +
+  var sections = [];
+
+  if (urgentAlerts.length > 0) {
+    var alertsHtml = '<div class="ov-list">' + urgentAlerts.map(function (item, idx) {
+      return '<article class="ov-row is-alert">' +
+        '<div class="ov-row-top mono">' +
+          '<div class="ov-row-meta">' +
+            '<span class="tag tag-danger">' + escapeHtml(item.type || 'ALERT') + '</span>' +
             '<span class="date-text">' + escapeHtml(item.time) + '</span>' +
           '</div>' +
-          '<div class="card-title" style="font-size:14px;">' + escapeHtml(item.title) + '</div>' +
-          '<p class="card-summary" style="font-size:12.5px;">' + escapeHtml(item.summary) + '</p>' +
-          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
-            '<button id="ov-al-btn-' + item.rowIndex + '" class="btn btn-xs mono" onclick="toggleOverviewAlert(' + item.rowIndex + ')">READ EMAIL</button>' +
-            '<button class="btn btn-xs btn-danger mono" onclick="handleAlert(' + item.rowIndex + ')">MARK HANDLED</button>' +
+          '<div class="ov-row-actions">' +
+            '<button id="ov-al-btn-' + item.rowIndex + '" type="button" class="btn btn-xs mono" onclick="toggleOverviewAlert(' + item.rowIndex + ')">READ</button>' +
+            '<button type="button" class="btn btn-xs btn-danger mono" onclick="handleAlert(' + item.rowIndex + ')">DONE</button>' +
           '</div>' +
-          '<div id="ov-al-panel-' + item.rowIndex + '" class="expand-panel">' +
-            '<div id="ov-al-body-' + item.rowIndex + '"></div>' +
-          '</div>' +
-        '</article>';
-      }).join('') + '</div>';
+        '</div>' +
+        '<div class="ov-row-title" onclick="toggleOverviewAlert(' + item.rowIndex + ')">' + escapeHtml(item.title) + '</div>' +
+        (item.summary ? '<div class="ov-row-sub">' + escapeHtml(item.summary) + '</div>' : '') +
+        '<div id="ov-al-panel-' + item.rowIndex + '" class="expand-panel">' +
+          '<div id="ov-al-body-' + item.rowIndex + '"></div>' +
+        '</div>' +
+      '</article>';
+    }).join('') + '</div>';
 
-  var inboxHtml = recentInbox.length === 0
-    ? '<div class="empty-box mono">NO UNREAD EMAILS IN INBOX</div>'
-    : '<div class="event-list">' + recentInbox.map(function (item) {
-        var tid = escapeHtml(item.threadId);
-        return '<article class="inbox-card is-unread" id="ov-inb-card-' + tid + '" style="padding:12px 14px;">' +
-          '<div class="inbox-header" onclick="toggleOverviewInbox(\'' + tid + '\')">' +
-            '<div class="inbox-top-row">' +
-              '<div class="inbox-sender-wrap">' +
-                '<span class="unread-dot"></span>' +
-                '<span class="inbox-sender">' + escapeHtml(item.sender) + '</span>' +
-              '</div>' +
-              '<span class="date-text mono">' + escapeHtml(item.dateDisplay || '') + '</span>' +
-            '</div>' +
-            '<div class="inbox-subject" style="font-size:14px;">' + escapeHtml(item.subject) + '</div>' +
-            '<div class="inbox-snippet">' + escapeHtml(item.snippet) + '</div>' +
-          '</div>' +
-          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
-            '<button id="ov-inb-btn-' + tid + '" class="btn btn-xs btn-soft mono" onclick="toggleOverviewInbox(\'' + tid + '\')">READ EMAIL</button>' +
-            '<div class="action-group">' +
-              '<button class="btn btn-xs mono" onclick="toggleInboxReadStatus(\'' + tid + '\', true)">MARK READ</button>' +
-              '<button class="btn btn-xs btn-danger mono" onclick="archiveInboxItem(\'' + tid + '\')">ARCHIVE</button>' +
-            '</div>' +
-          '</div>' +
-          '<div id="ov-inb-panel-' + tid + '" class="expand-panel">' +
-            '<div id="ov-inb-body-' + tid + '"></div>' +
-          '</div>' +
-        '</article>';
-      }).join('') + '</div>';
-
-  var eventsHtml = todayTmrEvents.length === 0
-    ? '<div class="empty-box mono">NO EVENTS FOR TODAY OR TOMORROW</div>'
-    : '<div class="event-list">' + todayTmrEvents.map(function (ev) {
-        var dayTag = ev.dateKey === todayIso ? 'TODAY' : 'TOMORROW';
-        var catBadge = ev.colorId && COLOR_LABEL_MAP[String(ev.colorId)]
-          ? '<span class="tag tag-accent">' + COLOR_LABEL_MAP[String(ev.colorId)] + '</span>'
-          : '';
-        return '<div class="event-card" style="border-left-color:' + escapeHtml(ev.colorHex || '#039BE5') + ';">' +
-          '<div class="event-row-1">' +
-            '<span class="event-time mono">' + dayTag + ' · ' + (ev.isAllDay ? 'ALL DAY' : escapeHtml(ev.startTime + (ev.endTime ? ' - ' + ev.endTime : ''))) + '</span>' +
-            '<div class="event-tags mono">' +
-              '<span class="tag">' + escapeHtml(ev.calendarTag) + '</span>' +
-              catBadge +
-            '</div>' +
-          '</div>' +
-          '<div class="event-title">' + escapeHtml(ev.title) + '</div>' +
-          (ev.location ? '<div class="event-loc">@ ' + escapeHtml(ev.location) + '</div>' : '') +
-        '</div>';
-      }).join('') + '</div>';
-
-  var tasksHtml = priorityTasks.length === 0
-    ? '<div class="empty-box mono">NO OVERDUE OR TODAY TASKS</div>'
-    : priorityTasks.map(function (t) {
-        var isOverdue = t.due < todayIso;
-        return '<div class="task-row">' +
-          '<div class="task-main">' +
-            '<input class="task-check" type="checkbox" onclick="completeTaskItem(\'' + escapeHtml(t.id) + '\')" />' +
-            '<div class="task-info">' +
-              '<div class="task-title-line">' +
-                '<span class="task-title">' + escapeHtml(t.title) + '</span>' +
-                '<span class="task-due mono ' + (isOverdue ? 'overdue' : '') + '">' + (isOverdue ? 'OVERDUE · ' : 'TODAY · ') + escapeHtml(t.dueDisplay) + '</span>' +
-              '</div>' +
-              (t.notes ? '<div class="task-notes">' + escapeHtml(t.notes) + '</div>' : '') +
-            '</div>' +
-          '</div>' +
-        '</div>';
-      }).join('');
-
-  var briefsHtml = latestBriefs.length === 0
-    ? '<div class="empty-box mono">NO UNREAD BRIEFS</div>'
-    : '<div class="event-list">' + latestBriefs.map(function (b) {
-        var isEmail = b.link && b.link.indexOf('mail.google.com') !== -1;
-        var detailText = (b.fullContent && b.fullContent.trim()) ? b.fullContent : (b.summary || 'No details.');
-        return '<article class="card" style="padding:12px 14px;">' +
-          '<div class="card-meta mono" style="margin-bottom:5px;">' +
-            '<div class="meta-tags">' +
-              '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
-              (b.topic ? '<span class="tag">' + escapeHtml(b.topic) + '</span>' : '') +
-            '</div>' +
-            '<span class="date-text">' + escapeHtml(b.date) + '</span>' +
-          '</div>' +
-          '<div class="card-title" style="font-size:14px;">' + escapeHtml(b.title) + '</div>' +
-          '<div class="card-actions" style="margin-top:8px;padding-top:8px;">' +
-            '<button id="ov-br-btn-' + b.rowIndex + '" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">EXPAND</button>' +
-            '<button class="btn btn-xs mono" onclick="toggleBriefRead(' + b.rowIndex + ')">MARK READ</button>' +
-          '</div>' +
-          '<div id="ov-br-panel-' + b.rowIndex + '" class="expand-panel">' +
-            (isEmail
-              ? '<div id="ov-br-body-' + b.rowIndex + '"></div>'
-              : '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
-            ) +
-          '</div>' +
-        '</article>';
-      }).join('') + '</div>';
-
-  container.innerHTML =
-    '<div class="overview-stack">' +
-      '<!-- TOP 4-CARD STAT PANEL (SMOOTH SCROLL TO SECTIONS BELOW) -->' +
-      '<div class="metric-strip mono">' +
-        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-inbox\')">' +
-          '<span class="metric-label">UNREAD INBOX</span>' +
-          '<span class="metric-val">' + unreadInboxAll.length + '</span>' +
-        '</button>' +
-        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-events\')">' +
-          '<span class="metric-label">TODAY EVENTS</span>' +
-          '<span class="metric-val">' + todayEvents.length + '</span>' +
-        '</button>' +
-        '<button type="button" class="metric-tile ' + (priorityTasks.length > 0 ? 'is-warn' : '') + '" onclick="scrollToSection(\'sec-tasks\')">' +
-          '<span class="metric-label">DUE TASKS</span>' +
-          '<span class="metric-val">' + priorityTasks.length + '</span>' +
-        '</button>' +
-        '<button type="button" class="metric-tile" onclick="scrollToSection(\'sec-briefs\')">' +
-          '<span class="metric-label">UNREAD BRIEFS</span>' +
-          '<span class="metric-val">' + unreadBriefsAll.length + '</span>' +
-        '</button>' +
-      '</div>' +
-
-      '<section id="sec-alerts" class="panel-box">' +
+    sections.push(
+      '<section id="sec-alerts" class="panel-box ov-panel panel-alert">' +
         '<div class="section-header">' +
-          '<div class="section-title mono">URGENT ALERTS</div>' +
-          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'alerts\')">VIEW ALL →</button>' +
+          '<div class="section-title mono">URGENT ALERTS <span class="ov-count-badge is-danger">' + state.alerts.length + '</span></div>' +
+          '<button type="button" class="btn btn-xs btn-danger mono" onclick="switchTab(\'alerts\')">VIEW ALL →</button>' +
         '</div>' +
         alertsHtml +
-      '</section>' +
+      '</section>'
+    );
+  }
 
-      '<section id="sec-inbox" class="panel-box">' +
-        '<div class="section-header">' +
-          '<div class="section-title mono">RECENT INBOX</div>' +
-          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'inbox\')">VIEW ALL →</button>' +
+  if (latestBriefs.length > 0) {
+    var briefsHtml = '<div class="ov-list">' + latestBriefs.map(function (b) {
+      var isEmail = b.link && b.link.indexOf('mail.google.com') !== -1;
+      var detailText = (b.fullContent && b.fullContent.trim()) ? b.fullContent : (b.summary || 'No details.');
+      return '<article class="ov-row">' +
+        '<div class="ov-row-top mono">' +
+          '<div class="ov-row-meta">' +
+            '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
+            (b.topic ? '<span class="tag">' + escapeHtml(b.topic) + '</span>' : '') +
+            '<span class="date-text">' + escapeHtml(b.date) + '</span>' +
+          '</div>' +
+          '<div class="ov-row-actions">' +
+            '<button id="ov-br-btn-' + b.rowIndex + '" type="button" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">READ</button>' +
+            '<button type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleBriefRead(' + b.rowIndex + ')">✓</button>' +
+          '</div>' +
         '</div>' +
-        inboxHtml +
-      '</section>' +
-
-      '<section id="sec-events" class="panel-box">' +
-        '<div class="section-header">' +
-          '<div class="section-title mono">TODAY &amp; TOMORROW</div>' +
-          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
+        '<div class="ov-row-title" onclick="toggleOverviewBrief(' + b.rowIndex + ')">' + escapeHtml(b.title) + '</div>' +
+        '<div id="ov-br-panel-' + b.rowIndex + '" class="expand-panel">' +
+          (isEmail
+            ? '<div id="ov-br-body-' + b.rowIndex + '"></div>'
+            : '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
+          ) +
         '</div>' +
-        eventsHtml +
-      '</section>' +
+      '</article>';
+    }).join('') + '</div>';
 
-      '<section id="sec-tasks" class="panel-box">' +
+    sections.push(
+      '<section id="sec-briefs" class="panel-box ov-panel">' +
         '<div class="section-header">' +
-          '<div class="section-title mono">PRIORITY TASKS</div>' +
-          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
-        '</div>' +
-        tasksHtml +
-      '</section>' +
-
-      '<section id="sec-briefs" class="panel-box">' +
-        '<div class="section-header">' +
-          '<div class="section-title mono">LATEST BRIEFS</div>' +
+          '<div class="section-title mono">LATEST BRIEFS <span class="ov-count-badge">' + unreadBriefsAll.length + '</span></div>' +
           '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'briefs\')">VIEW ALL →</button>' +
         '</div>' +
         briefsHtml +
-      '</section>' +
+      '</section>'
+    );
+  }
+
+  if (recentInbox.length > 0) {
+    var inboxHtml = '<div class="ov-list">' + recentInbox.map(function (item) {
+      var tid = escapeHtml(item.threadId);
+      return '<article class="ov-row is-unread" id="ov-inb-card-' + tid + '">' +
+        '<div class="ov-row-top mono">' +
+          '<div class="ov-row-meta">' +
+            '<span class="unread-dot"></span>' +
+            '<span class="ov-sender">' + escapeHtml(item.sender) + '</span>' +
+            '<span class="date-text">' + escapeHtml(item.dateDisplay || '') + '</span>' +
+          '</div>' +
+          '<div class="ov-row-actions">' +
+            '<button id="ov-inb-btn-' + tid + '" type="button" class="btn btn-xs btn-soft mono" onclick="toggleOverviewInbox(\'' + tid + '\')">READ</button>' +
+            '<button type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleInboxReadStatus(\'' + tid + '\', true)">✓</button>' +
+            '<button type="button" class="btn btn-xs btn-danger mono" title="Archive" onclick="archiveInboxItem(\'' + tid + '\')">ARC</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="ov-row-title" onclick="toggleOverviewInbox(\'' + tid + '\')">' + escapeHtml(item.subject) + '</div>' +
+        '<div id="ov-inb-panel-' + tid + '" class="expand-panel">' +
+          '<div id="ov-inb-body-' + tid + '"></div>' +
+        '</div>' +
+      '</article>';
+    }).join('') + '</div>';
+
+    sections.push(
+      '<section id="sec-inbox" class="panel-box ov-panel">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">RECENT INBOX <span class="ov-count-badge">' + unreadInboxAll.length + '</span></div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'inbox\')">VIEW ALL →</button>' +
+        '</div>' +
+        inboxHtml +
+      '</section>'
+    );
+  }
+
+  if (todayTmrEvents.length > 0) {
+    var eventsHtml = '<div class="ov-list">' + todayTmrEvents.map(function (ev) {
+      var dayTag = ev.dateKey === todayIso ? 'TODAY' : 'TOMORROW';
+      var catBadge = ev.colorId && COLOR_LABEL_MAP[String(ev.colorId)]
+        ? '<span class="tag tag-accent">' + COLOR_LABEL_MAP[String(ev.colorId)] + '</span>'
+        : '';
+      return '<div class="ov-event-row" style="border-left-color:' + escapeHtml(ev.colorHex || '#039BE5') + ';">' +
+        '<div class="ov-row-top mono" style="margin-bottom:2px;">' +
+          '<span class="event-time">' + dayTag + ' · ' + (ev.isAllDay ? 'ALL DAY' : escapeHtml(ev.startTime + (ev.endTime ? ' - ' + ev.endTime : ''))) + '</span>' +
+          '<div class="event-tags">' +
+            '<span class="tag">' + escapeHtml(ev.calendarTag) + '</span>' +
+            catBadge +
+          '</div>' +
+        '</div>' +
+        '<div class="ov-row-title" style="cursor:default;">' + escapeHtml(ev.title) +
+          (ev.location ? ' <span class="ov-event-loc">@ ' + escapeHtml(ev.location) + '</span>' : '') +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+
+    sections.push(
+      '<section id="sec-events" class="panel-box ov-panel">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">TODAY &amp; TOMORROW <span class="ov-count-badge">' + todayTmrEvents.length + '</span></div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
+        '</div>' +
+        eventsHtml +
+      '</section>'
+    );
+  }
+
+  if (priorityTasks.length > 0) {
+    var tasksHtml = '<div class="ov-list">' + priorityTasks.map(function (t) {
+      var isOverdue = t.due < todayIso;
+      return '<div class="task-row ov-task-row">' +
+        '<div class="task-main">' +
+          '<input class="task-check" type="checkbox" onclick="completeTaskItem(\'' + escapeHtml(t.id) + '\')" />' +
+          '<div class="task-info">' +
+            '<div class="task-title-line">' +
+              '<span class="task-title">' + escapeHtml(t.title) + '</span>' +
+              '<span class="task-due mono ' + (isOverdue ? 'overdue' : '') + '">' + (isOverdue ? 'OVERDUE · ' : 'TODAY · ') + escapeHtml(t.dueDisplay) + '</span>' +
+            '</div>' +
+            (t.notes ? '<div class="task-notes">' + escapeHtml(t.notes) + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+
+    sections.push(
+      '<section id="sec-tasks" class="panel-box ov-panel">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">PRIORITY TASKS <span class="ov-count-badge">' + priorityTasks.length + '</span></div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="switchTab(\'schedule\')">VIEW ALL →</button>' +
+        '</div>' +
+        tasksHtml +
+      '</section>'
+    );
+  }
+
+  var sectionsBodyHtml = sections.length > 0
+    ? sections.join('')
+    : '<div class="empty-box mono">ALL CLEAR // NO PENDING ALERTS, UNREAD INBOX, EVENTS, TASKS OR BRIEFS</div>';
+
+  container.innerHTML =
+    '<div class="overview-stack">' +
+      '<!-- TOP 4-CARD STAT PANEL (SCROLL TO SECTION OR OPEN TAB IF 0) -->' +
+      '<div class="metric-strip mono">' +
+        '<button type="button" class="metric-tile ' + (unreadInboxAll.length === 0 ? 'is-zero' : '') + '" onclick="handleOverviewMetricClick(\'sec-inbox\', \'inbox\')">' +
+          '<span class="metric-label"><span class="metric-prefix">UNREAD </span>INBOX</span>' +
+          '<span class="metric-val">' + unreadInboxAll.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile ' + (todayTmrEvents.length === 0 ? 'is-zero' : '') + '" onclick="handleOverviewMetricClick(\'sec-events\', \'schedule\')">' +
+          '<span class="metric-label"><span class="metric-prefix">TODAY </span>EVENTS</span>' +
+          '<span class="metric-val">' + todayEvents.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile ' + (priorityTasks.length > 0 ? 'is-warn' : 'is-zero') + '" onclick="handleOverviewMetricClick(\'sec-tasks\', \'schedule\')">' +
+          '<span class="metric-label"><span class="metric-prefix">DUE </span>TASKS</span>' +
+          '<span class="metric-val">' + priorityTasks.length + '</span>' +
+        '</button>' +
+        '<button type="button" class="metric-tile ' + (unreadBriefsAll.length === 0 ? 'is-zero' : '') + '" onclick="handleOverviewMetricClick(\'sec-briefs\', \'briefs\')">' +
+          '<span class="metric-label"><span class="metric-prefix">UNREAD </span>BRIEFS</span>' +
+          '<span class="metric-val">' + unreadBriefsAll.length + '</span>' +
+        '</button>' +
+      '</div>' +
+      sectionsBodyHtml +
     '</div>';
 }
 
@@ -1166,7 +1195,7 @@ function toggleOverviewAlert(rowIndex) {
   if (!panel) return;
   var opening = !panel.classList.contains('open');
   panel.classList.toggle('open', opening);
-  btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (btn) btn.textContent = opening ? 'HIDE' : 'READ';
   if (opening) {
     var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
     if (item && item.link) loadEmailBody('al_' + rowIndex, item.link, bodyEl);
@@ -1180,7 +1209,7 @@ function toggleOverviewInbox(threadId) {
   if (!panel) return;
   var opening = !panel.classList.contains('open');
   panel.classList.toggle('open', opening);
-  if (btn) btn.textContent = opening ? 'COLLAPSE' : 'READ EMAIL';
+  if (btn) btn.textContent = opening ? 'HIDE' : 'READ';
   if (opening) {
     var item = state.inbox.find(function (m) { return m.threadId === threadId; });
     if (!item) return;
@@ -1198,7 +1227,7 @@ function toggleOverviewBrief(rowIndex) {
   if (!panel) return;
   var opening = !panel.classList.contains('open');
   panel.classList.toggle('open', opening);
-  if (btn) btn.textContent = opening ? 'COLLAPSE' : 'EXPAND';
+  if (btn) btn.textContent = opening ? 'HIDE' : 'READ';
   if (opening) {
     var item = state.briefs.find(function (b) { return b.rowIndex === rowIndex; });
     if (!item) return;
@@ -2032,6 +2061,149 @@ function removePreference(topic) {
     .deletePreference(topic);
 }
 
+var FEED_CATEGORY_OPTIONS = ['新加坡大事', '世界大事', '本地生活', '游戏动态', '科技前沿'];
+
+function loadFeeds() {
+  if (!isAppsScript()) {
+    state.feedsLoaded = true;
+    state.feeds = [
+      { name: 'CNA Singapore', category: '新加坡大事', url: 'https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=10416', enabled: true, limit: 5, lastStatus: 'OK (5 RSS) · Preview' },
+      { name: 'The Straits Times SG', category: '新加坡大事', url: 'https://www.straitstimes.com/news/singapore/rss.xml', enabled: true, limit: 5, lastStatus: 'OK (5 RSS) · Preview' },
+      { name: 'BBC World News', category: '世界大事', url: 'https://feeds.bbci.co.uk/news/world/rss.xml', enabled: true, limit: 5, lastStatus: 'OK (5 RSS) · Preview' },
+      { name: '联合早报 · 国际', category: '世界大事', url: 'https://plink.anyfeeder.com/zaobao/realtime/world', enabled: true, limit: 5, lastStatus: 'OK (5 RSS) · Preview' },
+      { name: 'The Verge', category: '科技前沿', url: 'https://www.theverge.com/rss/index.xml', enabled: true, limit: 5, lastStatus: 'OK (5 Atom) · Preview' }
+    ];
+    if (state.activeTab === 'settings') renderCurrentView();
+    return;
+  }
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.feedsLoaded = true;
+      state.feeds = Array.isArray(list) ? list : [];
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      state.feedsLoaded = true;
+      showToast('Feeds load failed: ' + (err.message || err), false);
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .getFeeds();
+}
+
+function submitNewFeed() {
+  var nameEl = document.getElementById('feedNewName');
+  var catEl = document.getElementById('feedNewCategory');
+  var urlEl = document.getElementById('feedNewUrl');
+  var name = nameEl ? nameEl.value.trim() : '';
+  var category = catEl ? catEl.value.trim() : '世界大事';
+  var url = urlEl ? urlEl.value.trim() : '';
+
+  if (!name) {
+    showToast('Enter a feed name', false);
+    return;
+  }
+  if (!/^https?:\/\/\S+$/i.test(url)) {
+    showToast('Enter a valid http(s) RSS or Atom URL', false);
+    return;
+  }
+
+  var payload = { name: name, category: category || '世界大事', url: url, enabled: true, limit: 5 };
+
+  if (!isAppsScript()) {
+    state.feeds = state.feeds.filter(function (f) { return f.url.toLowerCase() !== url.toLowerCase(); });
+    state.feeds.unshift(Object.assign({}, payload, { lastStatus: 'Preview' }));
+    showToast('Feed added (Preview)', false);
+    renderCurrentView();
+    return;
+  }
+
+  setLoading(true, 'SAVING FEED...');
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.feeds = Array.isArray(list) ? list : state.feeds;
+      setLoading(false, 'UPDATED ' + state.updatedAt);
+      showToast('RSS feed saved to Google Sheet', false);
+      renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      setLoading(false, 'ERROR');
+      showToast('Save feed failed: ' + (err.message || err), false);
+    })
+    .upsertFeed(payload);
+}
+
+function toggleFeedByIndex(idx) {
+  var feed = state.feeds[idx];
+  if (!feed) return;
+  var nextEnabled = !feed.enabled;
+  feed.enabled = nextEnabled;
+  renderCurrentView();
+  if (!isAppsScript()) {
+    showToast(feed.name + (nextEnabled ? ' enabled (Preview)' : ' paused (Preview)'), false);
+    return;
+  }
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      if (Array.isArray(list)) state.feeds = list;
+      if (state.activeTab === 'settings') renderCurrentView();
+      showToast(feed.name + (nextEnabled ? ' enabled' : ' paused'), false);
+    })
+    .withFailureHandler(function (err) {
+      feed.enabled = !nextEnabled;
+      if (state.activeTab === 'settings') renderCurrentView();
+      showToast('Toggle failed: ' + (err.message || err), false);
+    })
+    .toggleFeed(feed.url, nextEnabled);
+}
+
+function testFeedByIndex(idx) {
+  var feed = state.feeds[idx];
+  if (!feed) return;
+  if (!isAppsScript()) {
+    showToast('Preview OK: ' + feed.name + ' (5 items)', false);
+    return;
+  }
+  state.testingFeedUrl = feed.url;
+  renderCurrentView();
+  getBackendRun()
+    .withSuccessHandler(function (res) {
+      state.testingFeedUrl = '';
+      if (res && res.statusText) feed.lastStatus = res.statusText;
+      if (state.activeTab === 'settings') renderCurrentView();
+      if (res && res.ok) {
+        showToast(feed.name + ': OK (' + res.count + ' ' + (res.format || 'RSS') + ')', false);
+      } else {
+        showToast(feed.name + ' failed: ' + ((res && res.error) || 'Unknown error'), false);
+      }
+    })
+    .withFailureHandler(function (err) {
+      state.testingFeedUrl = '';
+      if (state.activeTab === 'settings') renderCurrentView();
+      showToast('Test failed: ' + (err.message || err), false);
+    })
+    .testFeed(feed.url);
+}
+
+function removeFeedByIndex(idx) {
+  var feed = state.feeds[idx];
+  if (!feed) return;
+  var targetUrl = feed.url;
+  state.feeds.splice(idx, 1);
+  renderCurrentView();
+  showToast('Feed removed: ' + feed.name, false);
+  if (!isAppsScript()) return;
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      if (Array.isArray(list)) state.feeds = list;
+      if (state.activeTab === 'settings') renderCurrentView();
+    })
+    .withFailureHandler(function (err) {
+      showToast('Delete feed failed: ' + (err.message || err), false);
+      loadFeeds();
+    })
+    .deleteFeed(targetUrl);
+}
+
 function saveSettingsApiConnection() {
   var urlEl = document.getElementById('setApiUrl');
   var tokEl = document.getElementById('setApiToken');
@@ -2053,8 +2225,10 @@ function saveSettingsApiConnection() {
       showToast('Connected! Syncing live data...', false);
       state.emailCache = {};
       state.preferencesLoaded = false;
+      state.feedsLoaded = false;
       refreshAll();
       loadPreferences();
+      loadFeeds();
     })
     .catch(function (err) {
       setLoading(false, 'AUTH FAILED');
@@ -2159,6 +2333,38 @@ function renderSettingsView(container) {
       '</section>';
   }
 
+  var enabledFeedCount = state.feeds.filter(function (f) { return f.enabled; }).length;
+  var feedsHtml = !state.feedsLoaded
+    ? '<div class="empty-box mono">LOADING RSS FEEDS...</div>'
+    : (!state.feeds.length
+        ? '<div class="empty-box mono">NO RSS FEEDS CONFIGURED</div>'
+        : '<div class="feed-mgr-list">' + state.feeds.map(function (f, idx) {
+            var isTesting = state.testingFeedUrl === f.url;
+            var statusStr = f.lastStatus || '';
+            var isErr = /^(ERR|HTTP|EMPTY)/i.test(statusStr);
+            return '<div class="feed-row ' + (f.enabled ? '' : 'is-disabled') + '">' +
+              '<div class="feed-row-info">' +
+                '<div class="feed-row-head">' +
+                  '<span class="pref-topic">' + escapeHtml(f.name) + '</span>' +
+                  '<span class="tag tag-accent mono">' + escapeHtml(f.category || '世界大事') + '</span>' +
+                '</div>' +
+                '<div class="feed-url mono" title="' + escapeHtml(f.url) + '">' + escapeHtml(f.url) + '</div>' +
+                (statusStr
+                  ? '<div class="feed-status mono ' + (isErr ? 'feed-status-err' : '') + '">' + escapeHtml(statusStr) + '</div>'
+                  : '') +
+              '</div>' +
+              '<div class="pref-controls mono">' +
+                '<button type="button" class="btn btn-xs mono" ' + (isTesting ? 'disabled' : '') + ' onclick="testFeedByIndex(' + idx + ')">' + (isTesting ? '...' : 'TEST') + '</button>' +
+                '<button type="button" class="btn btn-xs mono ' + (f.enabled ? 'btn-accent' : '') + '" onclick="toggleFeedByIndex(' + idx + ')">' + (f.enabled ? 'ON' : 'OFF') + '</button>' +
+                '<button type="button" class="btn btn-xs btn-danger mono" onclick="removeFeedByIndex(' + idx + ')">DEL</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') + '</div>');
+
+  var feedCatOptsHtml = FEED_CATEGORY_OPTIONS.map(function (c) {
+    return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>';
+  }).join('');
+
   var prefsHtml = !state.preferencesLoaded
     ? '<div class="empty-box mono">LOADING PREFERENCES...</div>'
     : (!state.preferences.length
@@ -2227,6 +2433,24 @@ function renderSettingsView(container) {
           '<div class="section-title mono">APPEARANCE // THEME</div>' +
         '</div>' +
         '<div id="settingsThemePanel">' + buildGroupedThemeHtml() + '</div>' +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<div class="section-title mono">' +
+            '<span>RSS NEWS FEEDS</span>' +
+            '<span class="range-badge">' + enabledFeedCount + '/' + state.feeds.length + ' ON</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="loadFeeds()">RELOAD</button>' +
+        '</div>' +
+        '<p class="modal-hint">Supports both RSS 2.0 and Atom XML feeds. Daily brief selects 6–8 items (≥2 新加坡大事, ≥2 世界大事, 2–4 Lifestyle/Gaming/Tech) with URL deduplication.</p>' +
+        '<div class="feed-add-grid">' +
+          '<input id="feedNewName" class="input" type="text" placeholder="Feed name (e.g. Reuters World)..." />' +
+          '<select id="feedNewCategory" class="select">' + feedCatOptsHtml + '</select>' +
+          '<input id="feedNewUrl" class="input mono feed-add-url" type="url" placeholder="https://example.com/feed.xml" onkeydown="if(event.key===\'Enter\')submitNewFeed()" />' +
+          '<button type="button" class="btn btn-accent mono" onclick="submitNewFeed()">ADD</button>' +
+        '</div>' +
+        feedsHtml +
       '</section>' +
 
       '<section class="panel-box">' +
