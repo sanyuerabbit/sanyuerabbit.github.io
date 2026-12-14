@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-butler-shell-v7.5';
+const CACHE_NAME = 'kuroneko-shell-v7.6';
 const SHELL_ASSETS = [
   './',
   './index.html',

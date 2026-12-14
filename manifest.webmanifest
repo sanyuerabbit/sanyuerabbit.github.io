@@ -1,6 +1,6 @@
 {
-  "name": "AI Butler // Terminal",
-  "short_name": "AI Butler",
+  "name": "Kuroneko System",
+  "short_name": "Kuroneko System",
   "description": "Personal industrial terminal dashboard for Gmail, Calendar, Tasks, and Daily Briefs.",
   "start_url": "./",
   "scope": "./",

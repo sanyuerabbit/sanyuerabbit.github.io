@@ -667,7 +667,7 @@ const mockStore = (function buildMock() {
         { id: 't1', title: 'Renew passport photo & documents', notes: 'Verify ICA appointment slot', due: addDays(-1), dueDisplay: formatDDMMYYYY(addDays(-1)) },
         { id: 't2', title: 'Submit monthly expense claim', notes: 'Attach Grab receipts', due: today, dueDisplay: formatDDMMYYYY(today) },
         { id: 't3', title: 'Book dental checkup', notes: '', due: addDays(3), dueDisplay: formatDDMMYYYY(addDays(3)) },
-        { id: 't4', title: 'Update AI Butler v6.2 Project Log', notes: '', due: '', dueDisplay: '' }
+        { id: 't4', title: 'Update Kuroneko System Project Log', notes: '', due: '', dueDisplay: '' }
       ],
       list_work: [
         { id: 't5', title: 'Prepare Q1 architecture slides', notes: '', due: addDays(2), dueDisplay: formatDDMMYYYY(addDays(2)) }
@@ -1899,7 +1899,7 @@ function deleteTaskItem(taskId) {
 // 11B. SETTINGS VIEW, DESKTOP TRAY BRIDGE & PREFERENCES
 // ==========================================
 function isDesktopTray() {
-  return Boolean(window.__AI_BUTLER_DESKTOP__ || (window.chrome && window.chrome.webview));
+  return Boolean(window.__KURONEKO_DESKTOP__ || window.__AI_BUTLER_DESKTOP__ || (window.chrome && window.chrome.webview));
 }
 
 function sendDesktopCmd(cmd, value) {
@@ -2133,7 +2133,7 @@ function renderSettingsView(container) {
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
             '<span class="settings-row-label">Always on Top</span>' +
-            '<span class="settings-row-desc">Keep AI Butler floating above other desktop windows.</span>' +
+            '<span class="settings-row-desc">Keep Kuroneko System floating above other desktop windows.</span>' +
           '</div>' +
           '<button type="button" class="btn btn-xs mono ' + (ds.topMost ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setTopMost\', ' + (!ds.topMost) + ')">' + (ds.topMost ? 'ON' : 'OFF') + '</button>' +
         '</div>' +
