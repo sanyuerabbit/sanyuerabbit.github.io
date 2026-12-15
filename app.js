@@ -2,7 +2,8 @@
 // 1. CONSTANTS & COLOR-FAMILY THEME GROUPS
 // ==========================================
 const THEME_STORAGE_KEY = 'ai_butler_theme_v6';
-const VALID_THEMES = ['bauhaus', 'bauhaus-dark', 'cobalt-light', 'cobalt', 'classic-light', 'classic'];
+const VALID_THEMES = ['bauhaus', 'bauhaus-dark', 'cobalt-light', 'cobalt', 'violet-light', 'violet', 'pink-light', 'pink'];
+const LEGACY_THEME_ALIAS = { 'classic': 'violet', 'classic-light': 'violet-light' };
 
 const THEME_FAMILIES = [
   {
@@ -22,11 +23,19 @@ const THEME_FAMILIES = [
     ]
   },
   {
-    name: 'CLASSIC',
-    dot: '#7c8cf8',
+    name: 'VIOLET',
+    dot: '#9333ea',
     options: [
-      { id: 'classic-light', label: 'LIGHT' },
-      { id: 'classic', label: 'DARK' }
+      { id: 'violet-light', label: 'LIGHT' },
+      { id: 'violet', label: 'DARK' }
+    ]
+  },
+  {
+    name: 'HOT PINK',
+    dot: '#ff3ea5',
+    options: [
+      { id: 'pink-light', label: 'LIGHT' },
+      { id: 'pink', label: 'DARK' }
     ]
   }
 ];
@@ -53,16 +62,20 @@ const THEME_BG_MAP = {
   'bauhaus-dark': '#232426',
   'cobalt-light': '#eef3f8',
   'cobalt': '#0c1624',
-  'classic-light': '#f1f2f7',
-  'classic': '#121318'
+  'violet-light': '#f4f1fa',
+  'violet': '#120f1a',
+  'pink-light': '#faf2f6',
+  'pink': '#160f14'
 };
 const THEME_SCHEME_MAP = {
   'bauhaus': 'only light',
   'bauhaus-dark': 'only dark',
   'cobalt-light': 'only light',
   'cobalt': 'only dark',
-  'classic-light': 'only light',
-  'classic': 'only dark'
+  'violet-light': 'only light',
+  'violet': 'only dark',
+  'pink-light': 'only light',
+  'pink': 'only dark'
 };
 
 function getConnConfig() {
@@ -429,7 +442,7 @@ function buildGroupedThemeHtml() {
   return '<div class="theme-panel">' +
     '<div class="theme-panel-header mono">' +
       '<span>THEME</span>' +
-      '<span>6 PRESETS</span>' +
+      '<span>8 PRESETS</span>' +
     '</div>' +
     rowsHtml +
   '</div>';
@@ -460,7 +473,8 @@ function closeMobileThemePopover(returnFocus) {
 }
 
 function setTheme(themeId) {
-  var target = VALID_THEMES.indexOf(themeId) !== -1 ? themeId : 'bauhaus';
+  var normalized = LEGACY_THEME_ALIAS[themeId] || themeId;
+  var target = VALID_THEMES.indexOf(normalized) !== -1 ? normalized : 'bauhaus';
   document.documentElement.setAttribute('data-theme', target);
   var metaTheme = document.getElementById('metaThemeColor');
   if (metaTheme && THEME_BG_MAP[target]) metaTheme.setAttribute('content', THEME_BG_MAP[target]);
@@ -1042,23 +1056,33 @@ function renderOverview(container) {
     var briefsHtml = '<div class="ov-list">' + latestBriefs.map(function (b) {
       var isEmail = b.link && b.link.indexOf('mail.google.com') !== -1;
       var detailText = (b.fullContent && b.fullContent.trim()) ? b.fullContent : (b.summary || 'No details.');
+      var totalImgs = (b.imageUrl ? 1 : 0) + (Array.isArray(b.extraImages) ? b.extraImages.length : 0);
+      var desktopThumb = b.imageUrl
+        ? '<img class="ov-brief-thumb" src="' + escapeHtml(b.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="toggleOverviewBrief(' + b.rowIndex + ')" onerror="this.style.display=\'none\'" />'
+        : '';
       return '<article class="ov-row" id="ov-br-card-' + b.rowIndex + '">' +
-        '<div class="ov-row-top mono">' +
-          '<div class="ov-row-meta">' +
-            '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
-            (b.topic ? '<span class="tag">' + escapeHtml(b.topic) + '</span>' : '') +
-            '<span class="date-text">' + escapeHtml(b.date) + '</span>' +
+        '<div class="ov-brief-split">' +
+          '<div class="ov-brief-main">' +
+            '<div class="ov-row-top mono">' +
+              '<div class="ov-row-meta">' +
+                '<span class="tag tag-accent">' + escapeHtml(b.category) + '</span>' +
+                (b.topic ? '<span class="tag">' + escapeHtml(b.topic) + '</span>' : '') +
+                (totalImgs > 0 ? '<span class="tag">IMG ×' + totalImgs + '</span>' : '') +
+                '<span class="date-text">' + escapeHtml(b.date) + '</span>' +
+              '</div>' +
+              '<div class="ov-row-actions">' +
+                '<button id="ov-br-btn-' + b.rowIndex + '" type="button" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">READ</button>' +
+                '<button id="ov-br-read-btn-' + b.rowIndex + '" type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleBriefRead(' + b.rowIndex + ')">✓</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ov-row-title" onclick="toggleOverviewBrief(' + b.rowIndex + ')">' + escapeHtml(b.title) + '</div>' +
           '</div>' +
-          '<div class="ov-row-actions">' +
-            '<button id="ov-br-btn-' + b.rowIndex + '" type="button" class="btn btn-xs btn-soft mono" onclick="toggleOverviewBrief(' + b.rowIndex + ')">READ</button>' +
-            '<button id="ov-br-read-btn-' + b.rowIndex + '" type="button" class="btn btn-xs mono" title="Mark read" onclick="toggleBriefRead(' + b.rowIndex + ')">✓</button>' +
-          '</div>' +
+          desktopThumb +
         '</div>' +
-        '<div class="ov-row-title" onclick="toggleOverviewBrief(' + b.rowIndex + ')">' + escapeHtml(b.title) + '</div>' +
         '<div id="ov-br-panel-' + b.rowIndex + '" class="expand-panel">' +
           (isEmail
             ? '<div id="ov-br-body-' + b.rowIndex + '"></div>'
-            : '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
+            : buildBriefExpandedContentHtml(b, detailText)
           ) +
         '</div>' +
       '</article>';
@@ -1233,12 +1257,14 @@ function toggleOverviewInbox(threadId) {
 }
 
 function toggleOverviewBrief(rowIndex) {
+  var card = document.getElementById('ov-br-card-' + rowIndex);
   var panel = document.getElementById('ov-br-panel-' + rowIndex);
   var bodyEl = document.getElementById('ov-br-body-' + rowIndex);
   var btn = document.getElementById('ov-br-btn-' + rowIndex);
   if (!panel) return;
   var opening = !panel.classList.contains('open');
   panel.classList.toggle('open', opening);
+  if (card) card.classList.toggle('is-expanded', opening);
   if (btn) btn.textContent = opening ? 'HIDE' : 'READ';
   if (opening) {
     var item = state.briefs.find(function (b) { return b.rowIndex === rowIndex; });
@@ -1338,6 +1364,88 @@ function renderInbox(container) {
   }).join('') + '</div>';
 }
 
+function formatBriefRichHtml(text) {
+  var lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  var out = [];
+  var bullets = [];
+  var flushBullets = function () {
+    if (!bullets.length) return;
+    out.push('<ul class="brief-rich-list">' + bullets.join('') + '</ul>');
+    bullets = [];
+  };
+  lines.forEach(function (rawLine) {
+    var line = rawLine.trim();
+    if (!line) {
+      flushBullets();
+      return;
+    }
+    var bm = line.match(/^(?:[-•*]|\d+\.)\s+(.*)$/);
+    if (bm) {
+      var body = bm[1].trim();
+      var leadMatch = body.match(/^([^:：]{2,36})([:：])\s*(.+)$/);
+      if (leadMatch) {
+        bullets.push('<li><strong>' + escapeHtml(leadMatch[1] + leadMatch[2]) + '</strong> ' + escapeHtml(leadMatch[3]) + '</li>');
+      } else {
+        bullets.push('<li>' + escapeHtml(body) + '</li>');
+      }
+    } else {
+      flushBullets();
+      out.push('<p class="brief-rich-p">' + escapeHtml(line) + '</p>');
+    }
+  });
+  flushBullets();
+  return '<div class="brief-rich-body">' + (out.join('') || escapeHtml(text || 'No details available.')) + '</div>';
+}
+
+function openImageLightbox(url, title) {
+  var modal = document.getElementById('imageLightbox');
+  var img = document.getElementById('lightboxImgEl');
+  var cap = document.getElementById('lightboxTitle');
+  var link = document.getElementById('lightboxOriginalLink');
+  if (!modal || !img || !url) return;
+  img.src = url;
+  if (cap) cap.textContent = title || 'IMAGE PREVIEW';
+  if (link) link.href = url;
+  if (!modal.open && typeof modal.showModal === 'function') {
+    modal.showModal();
+  }
+}
+
+function handleGalleryImgError(imgEl) {
+  if (!imgEl) return;
+  imgEl.style.display = 'none';
+  var wrap = imgEl.closest('.brief-gallery-wrap');
+  if (!wrap) return;
+  var visible = Array.prototype.slice.call(wrap.querySelectorAll('.brief-gallery-tile')).filter(function (el) {
+    return el.style.display !== 'none';
+  });
+  if (visible.length === 0) {
+    wrap.style.display = 'none';
+  }
+}
+
+function buildBriefExpandedContentHtml(item, detailText) {
+  var safeTitleAttr = escapeHtml(item.title || 'Image Preview').replace(/'/g, '&#39;');
+  var coverHtml = '';
+  if (item.imageUrl) {
+    var safeCoverUrl = escapeHtml(item.imageUrl).replace(/'/g, '&#39;');
+    coverHtml = '<img class="brief-cover" src="' + safeCoverUrl + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="openImageLightbox(\'' + safeCoverUrl + '\', \'' + safeTitleAttr + '\')" onerror="this.style.display=\'none\'" />';
+  }
+  var extras = Array.isArray(item.extraImages) ? item.extraImages.filter(Boolean).slice(0, 3) : [];
+  var galleryHtml = '';
+  if (extras.length > 0) {
+    var tiles = extras.map(function (u, i) {
+      var safeU = escapeHtml(u).replace(/'/g, '&#39;');
+      return '<img class="brief-gallery-tile" src="' + safeU + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="openImageLightbox(\'' + safeU + '\', \'' + safeTitleAttr + ' (' + (i + 1) + '/' + extras.length + ')\')" onerror="handleGalleryImgError(this)" />';
+    }).join('');
+    galleryHtml = '<div class="brief-gallery-wrap">' +
+      '<div class="brief-gallery-label mono">ARTICLE PHOTOS (' + extras.length + ') // TAP TO ZOOM</div>' +
+      '<div class="brief-gallery-grid ' + (extras.length === 1 ? 'is-single' : '') + '">' + tiles + '</div>' +
+    '</div>';
+  }
+  return coverHtml + formatBriefRichHtml(detailText) + galleryHtml;
+}
+
 function renderBriefs(container) {
   if (!state.briefs.length) {
     container.innerHTML = '<div class="empty-box mono">NO UNREAD BRIEFS // ALL CAUGHT UP</div>';
@@ -1360,22 +1468,29 @@ function renderBriefs(container) {
   container.innerHTML = filterHtml + '<div class="feed-list">' + filtered.map(function (item, idx) {
     var isEmail = item.link && item.link.indexOf('mail.google.com') !== -1;
     var isRead = state.readBriefIds.has(item.rowIndex);
-    var coverHtml = (!isEmail && item.imageUrl)
-      ? '<img class="brief-cover" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" />'
-      : '';
     var detailText = (item.fullContent && item.fullContent.trim()) ? item.fullContent : (item.summary || 'No details available.');
+    var totalImgs = (item.imageUrl ? 1 : 0) + (Array.isArray(item.extraImages) ? item.extraImages.length : 0);
+    var cardThumb = item.imageUrl
+      ? '<img class="brief-card-thumb" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="toggleBriefBody(' + item.rowIndex + ')" onerror="this.style.display=\'none\'" />'
+      : '';
 
     return '<article class="card ' + (isRead ? 'is-read' : '') + '" id="br-card-' + item.rowIndex + '">' +
-      '<div class="card-meta mono">' +
-        '<div class="meta-tags">' +
-          '<span class="tag tag-index">BR-' + pad2(idx + 1) + '</span>' +
-          '<span class="tag tag-accent">' + escapeHtml(item.category) + '</span>' +
-          (item.topic ? '<span class="tag">' + escapeHtml(item.topic) + '</span>' : '') +
+      '<div class="brief-card-head">' +
+        '<div class="brief-card-main">' +
+          '<div class="card-meta mono">' +
+            '<div class="meta-tags">' +
+              '<span class="tag tag-index">BR-' + pad2(idx + 1) + '</span>' +
+              '<span class="tag tag-accent">' + escapeHtml(item.category) + '</span>' +
+              (item.topic ? '<span class="tag">' + escapeHtml(item.topic) + '</span>' : '') +
+              (totalImgs > 1 ? '<span class="tag">' + totalImgs + ' PHOTOS</span>' : '') +
+            '</div>' +
+            '<span class="date-text">' + escapeHtml(item.date) + '</span>' +
+          '</div>' +
+          '<h2 class="card-title" style="cursor:pointer;" onclick="toggleBriefBody(' + item.rowIndex + ')">' + escapeHtml(item.title) + '</h2>' +
+          '<p class="card-summary">' + escapeHtml(item.summary) + '</p>' +
         '</div>' +
-        '<span class="date-text">' + escapeHtml(item.date) + '</span>' +
+        cardThumb +
       '</div>' +
-      '<h2 class="card-title">' + escapeHtml(item.title) + '</h2>' +
-      '<p class="card-summary">' + escapeHtml(item.summary) + '</p>' +
       '<div class="card-actions">' +
         '<div class="action-group">' +
           '<button id="br-btn-' + item.rowIndex + '" class="btn btn-sm btn-soft mono" onclick="toggleBriefBody(' + item.rowIndex + ')">EXPAND</button>' +
@@ -1386,7 +1501,7 @@ function renderBriefs(container) {
       '<div id="br-panel-' + item.rowIndex + '" class="expand-panel">' +
         (isEmail
           ? '<div id="br-body-' + item.rowIndex + '"></div>'
-          : coverHtml + '<div class="expand-body">' + escapeHtml(detailText) + '</div>'
+          : buildBriefExpandedContentHtml(item, detailText)
         ) +
       '</div>' +
     '</article>';
@@ -1600,12 +1715,14 @@ function handleAlert(rowIndex) {
 }
 
 function toggleBriefBody(rowIndex) {
+  var card = document.getElementById('br-card-' + rowIndex);
   var panel = document.getElementById('br-panel-' + rowIndex);
   var bodyEl = document.getElementById('br-body-' + rowIndex);
   var btn = document.getElementById('br-btn-' + rowIndex);
   if (!panel) return;
   var opening = !panel.classList.contains('open');
   panel.classList.toggle('open', opening);
+  if (card) card.classList.toggle('is-expanded', opening);
   btn.textContent = opening ? 'COLLAPSE' : 'EXPAND';
   if (opening) {
     var item = state.briefs.find(function (b) { return b.rowIndex === rowIndex; });
@@ -1951,7 +2068,7 @@ function removeIdeaItem(id) {
 
 (function initDialogLightDismissFallback() {
   if ('closedBy' in HTMLDialogElement.prototype) return;
-  ['eventModal', 'connectModal', 'ideaModal'].forEach(function (id) {
+  ['eventModal', 'connectModal', 'ideaModal', 'imageLightbox'].forEach(function (id) {
     var dialog = document.getElementById(id);
     if (!dialog) return;
   dialog.addEventListener('click', function (event) {

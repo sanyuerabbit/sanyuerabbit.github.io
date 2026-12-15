@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Kuroneko System" />
-  <title>Kuroneko System // Terminal v7.9</title>
+  <title>Kuroneko System // Terminal v8.0</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -20,19 +20,25 @@
         'bauhaus-dark': '#232426',
         'cobalt-light': '#eef3f8',
         'cobalt': '#0c1624',
-        'classic-light': '#f1f2f7',
-        'classic': '#121318'
+        'violet-light': '#f4f1fa',
+        'violet': '#120f1a',
+        'pink-light': '#faf2f6',
+        'pink': '#160f14'
       };
       var schemeMap = {
         'bauhaus': 'only light',
         'bauhaus-dark': 'only dark',
         'cobalt-light': 'only light',
         'cobalt': 'only dark',
-        'classic-light': 'only light',
-        'classic': 'only dark'
+        'violet-light': 'only light',
+        'violet': 'only dark',
+        'pink-light': 'only light',
+        'pink': 'only dark'
       };
+      var aliasMap = { 'classic': 'violet', 'classic-light': 'violet-light' };
       try {
         var saved = localStorage.getItem('ai_butler_theme_v6');
+        if (aliasMap[saved]) saved = aliasMap[saved];
         var theme = bgMap[saved] ? saved : 'bauhaus';
         document.documentElement.setAttribute('data-theme', theme);
         var meta = document.getElementById('metaThemeColor');
@@ -59,7 +65,7 @@
             <span id="statusDot" class="status-dot"></span>
             <span>KURONEKO SYSTEM</span>
           </div>
-          <div class="brand-sub mono">TERMINAL // v7.9 PWA</div>
+          <div class="brand-sub mono">TERMINAL // v8.0 PWA</div>
         </div>
 
         <!-- Mobile Header Controls: Lounging Cat + THEME Popover + SETTINGS + SYNC -->
@@ -274,6 +280,20 @@
           <div class="mono" style="font-size:11px;color:var(--text-muted);">LOADING...</div>
         </div>
       </div>
+    </div>
+  </dialog>
+
+  <!-- IMAGE LIGHTBOX MODAL (Tap any brief photo to inspect full size) -->
+  <dialog id="imageLightbox" class="modal-dialog lightbox-dialog" closedby="any" aria-labelledby="lightboxTitle">
+    <div class="modal-box">
+      <div class="section-header" style="margin-bottom:10px;">
+        <h2 id="lightboxTitle" class="section-title mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">IMAGE PREVIEW</h2>
+        <div class="action-group">
+          <a id="lightboxOriginalLink" class="source-link mono" href="#" target="_blank" rel="noopener">OPEN ↗</a>
+          <button type="button" class="btn btn-xs mono" commandfor="imageLightbox" command="close">CLOSE</button>
+        </div>
+      </div>
+      <img id="lightboxImgEl" class="lightbox-img" src="" alt="" referrerpolicy="no-referrer" />
     </div>
   </dialog>
 
