@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Kuroneko System" />
-  <title>Kuroneko System // Terminal v7.8</title>
+  <title>Kuroneko System // Terminal v7.9</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -20,6 +20,7 @@
         'bauhaus-dark': '#232426',
         'cobalt-light': '#eef3f8',
         'cobalt': '#0c1624',
+        'classic-light': '#f1f2f7',
         'classic': '#121318'
       };
       var schemeMap = {
@@ -27,6 +28,7 @@
         'bauhaus-dark': 'only dark',
         'cobalt-light': 'only light',
         'cobalt': 'only dark',
+        'classic-light': 'only light',
         'classic': 'only dark'
       };
       try {
@@ -57,7 +59,7 @@
             <span id="statusDot" class="status-dot"></span>
             <span>KURONEKO SYSTEM</span>
           </div>
-          <div class="brand-sub mono">TERMINAL // v7.8 PWA</div>
+          <div class="brand-sub mono">TERMINAL // v7.9 PWA</div>
         </div>
 
         <!-- Mobile Header Controls: Lounging Cat + THEME Popover + SETTINGS + SYNC -->
@@ -65,6 +67,7 @@
           <div id="mobileLoungeCat" class="cat-mobile-lounge" title="Kuroneko Lounge (L1 / L4) // Click to switch pose">
             <div class="cat-lounge-actor" aria-hidden="true"></div>
           </div>
+          <button id="mobileIdeaBtn" type="button" class="btn btn-xs btn-soft mono" onclick="openIdeaModal()">+ IDEA</button>
           <button id="mobileThemeToggle" type="button" class="btn btn-xs mono" commandfor="mobileThemePopover" command="toggle-popover">
             <span class="status-dot" style="width:6px;height:6px;"></span>
             <span>THEME</span>
@@ -130,7 +133,10 @@
         <div id="topbarCatTrack" class="cat-track cat-track-topbar" title="Kuroneko V2-C // Click ground to guide">
           <div class="cat-actor" aria-hidden="true"></div>
         </div>
-        <button id="refreshBtn" class="btn mono desktop-refresh-btn" onclick="refreshAll()">REFRESH</button>
+        <div class="topbar-actions">
+          <button id="desktopIdeaBtn" type="button" class="btn btn-soft mono" onclick="openIdeaModal()">+ IDEA</button>
+          <button id="refreshBtn" class="btn mono desktop-refresh-btn" onclick="refreshAll()">REFRESH</button>
+        </div>
       </header>
 
       <div id="connBanner"></div>
@@ -219,6 +225,53 @@
         <div class="action-group">
           <button type="button" class="btn btn-sm mono" commandfor="connectModal" command="close">CANCEL</button>
           <button type="button" class="btn btn-sm btn-accent mono" onclick="saveAndConnectTerminal()">CONNECT &amp; SYNC</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- + QUICK IDEA / FEEDBACK CAPTURE MODAL (Synced to Ideas Sheet for PC Auto-Read) -->
+  <dialog id="ideaModal" class="modal-dialog" closedby="any" aria-labelledby="ideaModalTitle">
+    <div class="modal-box">
+      <div class="section-header" style="margin-bottom:10px;">
+        <h2 id="ideaModalTitle" class="section-title mono">+ IDEA / FEEDBACK INBOX</h2>
+        <button type="button" class="btn btn-xs mono" commandfor="ideaModal" command="close">CLOSE</button>
+      </div>
+      <p class="modal-hint" style="margin-bottom:10px;">
+        Write ideas or bugs from mobile. When you get home and open your PC, Antigravity automatically reads pending items from <strong>Ideas</strong>.
+      </p>
+      <div class="form-grid">
+        <div class="form-field full">
+          <label class="field-label mono" for="ideaContent">IDEA / FEEDBACK *</label>
+          <textarea id="ideaContent" class="idea-textarea" placeholder="e.g. Add image gallery to briefs, fix notification sound..."></textarea>
+        </div>
+        <div class="form-field">
+          <label class="field-label mono" for="ideaProject">PROJECT</label>
+          <select id="ideaProject" class="select">
+            <option value="Kuroneko System">Kuroneko System</option>
+            <option value="Obsidian">Obsidian</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label class="field-label mono" for="ideaMode">PC ACTION MODE</label>
+          <select id="ideaMode" class="select">
+            <option value="PLAN">PLAN (Draft plan first)</option>
+            <option value="AUTO">AUTO (Snapshot &amp; execute)</option>
+          </select>
+        </div>
+      </div>
+      <div class="action-group" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-sm mono" commandfor="ideaModal" command="close">CANCEL</button>
+        <button id="ideaSubmitBtn" type="button" class="btn btn-sm btn-accent mono" onclick="submitNewIdea()">SAVE IDEA</button>
+      </div>
+      <div class="idea-list-wrap">
+        <div class="section-header" style="margin-bottom:2px;">
+          <span class="field-label mono">RECENT QUEUE</span>
+          <button type="button" class="btn btn-xs mono" onclick="loadIdeasList(true)">REFRESH</button>
+        </div>
+        <div id="ideaListContainer">
+          <div class="mono" style="font-size:11px;color:var(--text-muted);">LOADING...</div>
         </div>
       </div>
     </div>

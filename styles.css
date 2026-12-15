@@ -1,5 +1,5 @@
 /* ==========================================
-   1. 5 FINALIZED INDUSTRIAL TERMINAL THEMES
+   1. 6 FINALIZED INDUSTRIAL TERMINAL THEMES
    ========================================== */
 :root,
 [data-theme="bauhaus"] {
@@ -108,6 +108,33 @@
 
   --cat-fur: #080e17;
   --cat-rim: #3b5f91;
+}
+
+[data-theme="classic-light"] {
+  color-scheme: only light;
+  --bg: #f1f2f7;
+  --surface: #ffffff;
+  --surface-alt: #f6f7fb;
+  --surface-hover: #e7e9f4;
+  --border: #d0d4e6;
+  --border-strong: #23273d;
+  --dot-color: rgba(85, 100, 216, 0.09);
+
+  --text: #161824;
+  --text-sec: #3e435c;
+  --text-muted: #6c7290;
+
+  --accent: #5564d8;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(85, 100, 216, 0.10);
+  --accent-border: rgba(85, 100, 216, 0.45);
+
+  --danger: #d14353;
+  --danger-soft: rgba(209, 67, 83, 0.09);
+  --danger-border: rgba(209, 67, 83, 0.50);
+
+  --cat-fur: #141622;
+  --cat-rim: transparent;
 }
 
 [data-theme="classic"] {
@@ -1440,6 +1467,73 @@ button, input, select, textarea {
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+.topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.idea-textarea {
+  width: 100%;
+  min-height: 86px;
+  resize: vertical;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-alt);
+  color: var(--text);
+}
+
+.idea-textarea:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.idea-list-wrap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.idea-item {
+  border: 1px solid var(--border);
+  background-color: var(--surface-alt);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.idea-item.is-done {
+  opacity: 0.62;
+}
+
+.idea-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.idea-item-text {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.idea-item.is-done .idea-item-text {
+  text-decoration: line-through;
 }
 
 .modal-box {

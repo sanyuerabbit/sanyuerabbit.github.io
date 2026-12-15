@@ -2,7 +2,7 @@
 // 1. CONSTANTS & COLOR-FAMILY THEME GROUPS
 // ==========================================
 const THEME_STORAGE_KEY = 'ai_butler_theme_v6';
-const VALID_THEMES = ['bauhaus', 'bauhaus-dark', 'cobalt-light', 'cobalt', 'classic'];
+const VALID_THEMES = ['bauhaus', 'bauhaus-dark', 'cobalt-light', 'cobalt', 'classic-light', 'classic'];
 
 const THEME_FAMILIES = [
   {
@@ -25,6 +25,7 @@ const THEME_FAMILIES = [
     name: 'CLASSIC',
     dot: '#7c8cf8',
     options: [
+      { id: 'classic-light', label: 'LIGHT' },
       { id: 'classic', label: 'DARK' }
     ]
   }
@@ -52,6 +53,7 @@ const THEME_BG_MAP = {
   'bauhaus-dark': '#232426',
   'cobalt-light': '#eef3f8',
   'cobalt': '#0c1624',
+  'classic-light': '#f1f2f7',
   'classic': '#121318'
 };
 const THEME_SCHEME_MAP = {
@@ -59,6 +61,7 @@ const THEME_SCHEME_MAP = {
   'bauhaus-dark': 'only dark',
   'cobalt-light': 'only light',
   'cobalt': 'only dark',
+  'classic-light': 'only light',
   'classic': 'only dark'
 };
 
@@ -151,7 +154,11 @@ function createApiRunner(onSuccess, onFailure) {
     upsertFeed: true,
     toggleFeed: true,
     deleteFeed: true,
-    testFeed: true
+    testFeed: true,
+    getIdeas: true,
+    addIdea: true,
+    updateIdeaStatus: true,
+    deleteIdea: true
   };
   var runner = {
     withSuccessHandler: function (fn) {
@@ -378,12 +385,14 @@ const state = {
   activeListId: '',
   tasks: [],
 
-  // Settings: Briefs Preferences, RSS Feeds & PC Desktop Tray State
+  // Settings: Briefs Preferences, RSS Feeds, Ideas Queue & PC Desktop Tray State
   preferences: [],
   preferencesLoaded: false,
   feeds: [],
   feedsLoaded: false,
   testingFeedUrl: '',
+  ideas: [],
+  ideasLoaded: false,
   desktopState: {
     layout: 'right',
     autoHide: true,
@@ -420,7 +429,7 @@ function buildGroupedThemeHtml() {
   return '<div class="theme-panel">' +
     '<div class="theme-panel-header mono">' +
       '<span>THEME</span>' +
-      '<span>5 PRESETS</span>' +
+      '<span>6 PRESETS</span>' +
     '</div>' +
     rowsHtml +
   '</div>';
@@ -1780,9 +1789,169 @@ function closeEventModal() {
   }
 }
 
+// ==========================================
+// 11.5 QUICK IDEA / FEEDBACK INBOX MODAL
+// ==========================================
+function openIdeaModal() {
+  var modal = document.getElementById('ideaModal');
+  if (!modal) return;
+  var txt = document.getElementById('ideaContent');
+  if (txt) txt.value = '';
+  if (!modal.open && typeof modal.showModal === 'function') {
+    modal.showModal();
+  }
+  loadIdeasList(false);
+  if (txt) txt.focus();
+}
+
+function renderIdeaList() {
+  var el = document.getElementById('ideaListContainer');
+  if (!el) return;
+  if (!state.ideas.length) {
+    el.innerHTML = '<div class="mono" style="font-size:11px;color:var(--text-muted);padding:6px 0;">NO IDEAS IN QUEUE YET</div>';
+    return;
+  }
+  el.innerHTML = state.ideas.slice(0, 12).map(function (it) {
+    var isDone = it.status === 'DONE';
+    var eid = escapeHtml(it.id);
+    return '<div class="idea-item ' + (isDone ? 'is-done' : '') + '">' +
+      '<div class="idea-item-top mono">' +
+        '<div class="meta-tags">' +
+          '<span class="tag ' + (it.mode === 'AUTO' ? 'tag-accent' : '') + '">' + escapeHtml(it.mode || 'PLAN') + '</span>' +
+          '<span class="tag">' + escapeHtml(it.project || 'Kuroneko System') + '</span>' +
+          '<span class="date-text">' + escapeHtml(it.time || '') + '</span>' +
+        '</div>' +
+        '<div class="action-group">' +
+          '<button type="button" class="btn btn-xs mono" onclick="toggleIdeaDone(\'' + eid + '\', ' + (isDone ? 'false' : 'true') + ')">' + (isDone ? 'REOPEN' : 'DONE') + '</button>' +
+          '<button type="button" class="btn btn-xs btn-danger mono" onclick="removeIdeaItem(\'' + eid + '\')">DEL</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="idea-item-text">' + escapeHtml(it.content) + '</div>' +
+      (it.note ? '<div class="mono" style="font-size:10.5px;color:var(--text-muted);">NOTE: ' + escapeHtml(it.note) + '</div>' : '') +
+    '</div>';
+  }).join('');
+}
+
+function loadIdeasList(forceRefresh) {
+  if (!isAppsScript()) {
+    if (!state.ideasLoaded) {
+      state.ideas = [
+        { id: 'IDEA-MOCK-1', time: formatDDMMYYYY(getTodayIso()) + ' 08:30', project: 'Kuroneko System', mode: 'PLAN', content: 'Preview mode sample idea: Add image gallery to newsletter cards', status: 'PENDING', note: '' }
+      ];
+      state.ideasLoaded = true;
+    }
+    renderIdeaList();
+    return;
+  }
+  if (state.ideasLoaded && !forceRefresh) {
+    renderIdeaList();
+    return;
+  }
+  var el = document.getElementById('ideaListContainer');
+  if (el) el.innerHTML = '<div class="mono" style="font-size:11px;color:var(--text-muted);padding:6px 0;">LOADING IDEAS...</div>';
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.ideas = Array.isArray(list) ? list : [];
+      state.ideasLoaded = true;
+      renderIdeaList();
+    })
+    .withFailureHandler(function (err) {
+      if (el) el.innerHTML = '<div class="mono" style="font-size:11px;color:var(--danger);">LOAD FAILED: ' + escapeHtml(err.message || err) + '</div>';
+    })
+    .getIdeas();
+}
+
+function submitNewIdea() {
+  var txt = document.getElementById('ideaContent');
+  var proj = document.getElementById('ideaProject');
+  var mode = document.getElementById('ideaMode');
+  var btn = document.getElementById('ideaSubmitBtn');
+  var content = txt ? txt.value.trim() : '';
+  if (!content) {
+    showToast('Please enter an idea or feedback first', false);
+    if (txt) txt.focus();
+    return;
+  }
+  var payload = {
+    content: content,
+    project: proj ? proj.value : 'Kuroneko System',
+    mode: mode ? mode.value : 'PLAN'
+  };
+
+  if (!isAppsScript()) {
+    state.ideas.unshift({
+      id: 'IDEA-LOCAL-' + Date.now(),
+      time: formatDDMMYYYY(getTodayIso()) + ' ' + pad2(new Date().getHours()) + ':' + pad2(new Date().getMinutes()),
+      project: payload.project,
+      mode: payload.mode,
+      content: payload.content,
+      status: 'PENDING',
+      note: ''
+    });
+    state.ideasLoaded = true;
+    if (txt) txt.value = '';
+    renderIdeaList();
+    showToast('Idea saved (Preview Mode)', false);
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      if (btn) btn.disabled = false;
+      state.ideas = Array.isArray(list) ? list : [];
+      state.ideasLoaded = true;
+      if (txt) txt.value = '';
+      renderIdeaList();
+      showToast('Idea saved to inbox queue', false);
+    })
+    .withFailureHandler(function (err) {
+      if (btn) btn.disabled = false;
+      showToast('Save idea failed: ' + (err.message || err), false);
+    })
+    .addIdea(payload);
+}
+
+function toggleIdeaDone(id, markDone) {
+  var nextStatus = markDone ? 'DONE' : 'PENDING';
+  if (!isAppsScript()) {
+    state.ideas.forEach(function (it) { if (it.id === id) it.status = nextStatus; });
+    renderIdeaList();
+    return;
+  }
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.ideas = Array.isArray(list) ? list : [];
+      renderIdeaList();
+      showToast(markDone ? 'Marked idea done' : 'Reopened idea', false);
+    })
+    .withFailureHandler(function (err) {
+      showToast('Update failed: ' + (err.message || err), false);
+    })
+    .updateIdeaStatus(id, nextStatus);
+}
+
+function removeIdeaItem(id) {
+  if (!isAppsScript()) {
+    state.ideas = state.ideas.filter(function (it) { return it.id !== id; });
+    renderIdeaList();
+    return;
+  }
+  getBackendRun()
+    .withSuccessHandler(function (list) {
+      state.ideas = Array.isArray(list) ? list : [];
+      renderIdeaList();
+      showToast('Idea deleted', false);
+    })
+    .withFailureHandler(function (err) {
+      showToast('Delete failed: ' + (err.message || err), false);
+    })
+    .deleteIdea(id);
+}
+
 (function initDialogLightDismissFallback() {
   if ('closedBy' in HTMLDialogElement.prototype) return;
-  ['eventModal', 'connectModal'].forEach(function (id) {
+  ['eventModal', 'connectModal', 'ideaModal'].forEach(function (id) {
     var dialog = document.getElementById(id);
     if (!dialog) return;
   dialog.addEventListener('click', function (event) {
