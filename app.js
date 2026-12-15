@@ -381,6 +381,8 @@ const state = {
   readBriefIds: new Set(),
   emailCache: {},
   lastDismissedBrief: null,
+  lastUndoAction: null,
+  pendingAlertCommit: null,
   toastTimer: null,
 
   // Schedule & Tasks
@@ -1022,7 +1024,8 @@ function renderOverview(container) {
 
   if (urgentAlerts.length > 0) {
     var alertsHtml = '<div class="ov-list">' + urgentAlerts.map(function (item, idx) {
-      return '<article class="ov-row is-alert">' +
+      return wrapSwipeCard('alert', String(item.rowIndex),
+        '<article class="ov-row is-alert swipe-card" data-swipe-type="alert" data-swipe-id="' + item.rowIndex + '">' +
         '<div class="ov-row-top mono">' +
           '<div class="ov-row-meta">' +
             '<span class="tag tag-danger">' + escapeHtml(item.type || 'ALERT') + '</span>' +
@@ -1038,7 +1041,7 @@ function renderOverview(container) {
         '<div id="ov-al-panel-' + item.rowIndex + '" class="expand-panel">' +
           '<div id="ov-al-body-' + item.rowIndex + '"></div>' +
         '</div>' +
-      '</article>';
+      '</article>');
     }).join('') + '</div>';
 
     sections.push(
@@ -1060,7 +1063,8 @@ function renderOverview(container) {
       var desktopThumb = b.imageUrl
         ? '<img class="ov-brief-thumb" src="' + escapeHtml(b.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="toggleOverviewBrief(' + b.rowIndex + ')" onerror="this.style.display=\'none\'" />'
         : '';
-      return '<article class="ov-row" id="ov-br-card-' + b.rowIndex + '">' +
+      return wrapSwipeCard('brief', String(b.rowIndex),
+        '<article class="ov-row swipe-card" id="ov-br-card-' + b.rowIndex + '" data-swipe-type="brief" data-swipe-id="' + b.rowIndex + '">' +
         '<div class="ov-brief-split">' +
           '<div class="ov-brief-main">' +
             '<div class="ov-row-top mono">' +
@@ -1085,7 +1089,7 @@ function renderOverview(container) {
             : buildBriefExpandedContentHtml(b, detailText)
           ) +
         '</div>' +
-      '</article>';
+      '</article>');
     }).join('') + '</div>';
 
     sections.push(
@@ -1102,7 +1106,8 @@ function renderOverview(container) {
   if (recentInbox.length > 0) {
     var inboxHtml = '<div class="ov-list">' + recentInbox.map(function (item) {
       var tid = escapeHtml(item.threadId);
-      return '<article class="ov-row is-unread" id="ov-inb-card-' + tid + '">' +
+      return wrapSwipeCard('inbox', tid,
+        '<article class="ov-row is-unread swipe-card" id="ov-inb-card-' + tid + '" data-swipe-type="inbox" data-swipe-id="' + tid + '">' +
         '<div class="ov-row-top mono">' +
           '<div class="ov-row-meta">' +
             '<span class="unread-dot"></span>' +
@@ -1119,7 +1124,7 @@ function renderOverview(container) {
         '<div id="ov-inb-panel-' + tid + '" class="expand-panel">' +
           '<div id="ov-inb-body-' + tid + '"></div>' +
         '</div>' +
-      '</article>';
+      '</article>');
     }).join('') + '</div>';
 
     sections.push(
@@ -1287,7 +1292,8 @@ function renderAlerts(container) {
     return;
   }
   container.innerHTML = '<div class="feed-list">' + state.alerts.map(function (item, idx) {
-    return '<article class="card is-alert">' +
+    return wrapSwipeCard('alert', String(item.rowIndex),
+      '<article class="card is-alert swipe-card" data-swipe-type="alert" data-swipe-id="' + item.rowIndex + '">' +
       '<div class="card-meta mono">' +
         '<div class="meta-tags">' +
           '<span class="tag tag-index">AL-' + pad2(idx + 1) + '</span>' +
@@ -1307,7 +1313,7 @@ function renderAlerts(container) {
       '<div id="al-panel-' + item.rowIndex + '" class="expand-panel">' +
         '<div id="al-body-' + item.rowIndex + '"></div>' +
       '</div>' +
-    '</article>';
+    '</article>');
   }).join('') + '</div>';
 }
 
@@ -1335,7 +1341,8 @@ function renderInbox(container) {
   container.innerHTML = filterHtml + '<div class="feed-list">' + list.map(function (item) {
     var tid = escapeHtml(item.threadId);
     var url = item.gmailUrl || item.link || '';
-    return '<article class="inbox-card ' + (item.isUnread ? 'is-unread' : '') + '" id="inb-card-' + tid + '">' +
+    var articleHtml = '<article class="inbox-card ' + (item.isUnread ? 'is-unread swipe-card' : '') + '" id="inb-card-' + tid + '"' +
+      (item.isUnread ? ' data-swipe-type="inbox" data-swipe-id="' + tid + '"' : '') + '>' +
       '<div class="inbox-header" onclick="toggleInboxBody(\'' + tid + '\')">' +
         '<div class="inbox-top-row">' +
           '<div class="inbox-sender-wrap">' +
@@ -1361,6 +1368,7 @@ function renderInbox(container) {
         '<div id="inb-body-' + tid + '"></div>' +
       '</div>' +
     '</article>';
+    return item.isUnread ? wrapSwipeCard('inbox', tid, articleHtml) : articleHtml;
   }).join('') + '</div>';
 }
 
@@ -1474,7 +1482,8 @@ function renderBriefs(container) {
       ? '<img class="brief-card-thumb" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onclick="toggleBriefBody(' + item.rowIndex + ')" onerror="this.style.display=\'none\'" />'
       : '';
 
-    return '<article class="card ' + (isRead ? 'is-read' : '') + '" id="br-card-' + item.rowIndex + '">' +
+    var cardHtml = '<article class="card ' + (isRead ? 'is-read' : 'swipe-card') + '" id="br-card-' + item.rowIndex + '"' +
+      (!isRead ? ' data-swipe-type="brief" data-swipe-id="' + item.rowIndex + '"' : '') + '>' +
       '<div class="brief-card-head">' +
         '<div class="brief-card-main">' +
           '<div class="card-meta mono">' +
@@ -1505,6 +1514,7 @@ function renderBriefs(container) {
         ) +
       '</div>' +
     '</article>';
+    return isRead ? cardHtml : wrapSwipeCard('brief', String(item.rowIndex), cardHtml);
   }).join('') + '</div>';
 }
 
@@ -1704,6 +1714,7 @@ function toggleAlertBody(rowIndex) {
 }
 
 function handleAlert(rowIndex) {
+  flushPendingAlertCommit();
   var item = state.alerts.find(function (a) { return a.rowIndex === rowIndex; });
   if (item && item.link) syncLinkedInboxReadLocal_(item.link);
   state.alerts = state.alerts.filter(function (a) { return a.rowIndex !== rowIndex; });
@@ -1712,6 +1723,187 @@ function handleAlert(rowIndex) {
   renderCurrentView();
   showToast('Alert marked handled', false);
   if (isAppsScript()) getBackendRun().markAlertHandled(rowIndex);
+}
+
+function flushPendingAlertCommit() {
+  if (!state.pendingAlertCommit) return;
+  var pending = state.pendingAlertCommit;
+  state.pendingAlertCommit = null;
+  if (pending.timer) clearTimeout(pending.timer);
+  if (pending.item && pending.item.link) syncLinkedInboxReadLocal_(pending.item.link);
+  if (isAppsScript()) getBackendRun().markAlertHandled(pending.rowIndex);
+}
+
+function wrapSwipeCard(type, id, innerHtml) {
+  var isAlert = type === 'alert';
+  var label = isAlert ? 'DONE' : 'MARK READ';
+  return '<div class="swipe-wrap ' + (isAlert ? 'is-alert-swipe' : '') + '">' +
+    '<div class="swipe-bg mono" aria-hidden="true">' +
+      '<span>✓ ' + label + '</span>' +
+      '<span>' + label + ' ✓</span>' +
+    '</div>' +
+    innerHtml +
+  '</div>';
+}
+
+function commitSwipeDismiss(type, rawId) {
+  flushPendingAlertCommit();
+
+  if (type === 'brief') {
+    var rowIndex = Number(rawId);
+    if (!rowIndex || state.readBriefIds.has(rowIndex)) return;
+    state.readBriefIds.add(rowIndex);
+    state.lastDismissedBrief = rowIndex;
+    state.lastUndoAction = { type: 'brief', rowIndex: rowIndex };
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+    showToast('Marked as read', true);
+    if (isAppsScript()) getBackendRun().markBriefRead(rowIndex);
+    return;
+  }
+
+  if (type === 'inbox') {
+    var threadId = String(rawId || '');
+    var item = state.inbox.find(function (m) { return m.threadId === threadId; });
+    if (!item) return;
+    item.isUnread = false;
+    state.lastUndoAction = { type: 'inbox', threadId: threadId };
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+    showToast('Marked as read in Gmail', true);
+    if (isAppsScript()) getBackendRun().markEmailReadStatus(threadId, true);
+    else {
+      var mItem = mockStore.inbox.find(function (m) { return m.threadId === threadId; });
+      if (mItem) mItem.isUnread = false;
+    }
+    return;
+  }
+
+  if (type === 'alert') {
+    var alRow = Number(rawId);
+    var idx = state.alerts.findIndex(function (a) { return a.rowIndex === alRow; });
+    if (idx === -1) return;
+    var removed = state.alerts[idx];
+    state.alerts.splice(idx, 1);
+    state.lastUndoAction = { type: 'alert', rowIndex: alRow, item: removed, idx: idx };
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+    showToast('Alert marked done', true);
+    state.pendingAlertCommit = {
+      rowIndex: alRow,
+      item: removed,
+      timer: setTimeout(function () {
+        flushPendingAlertCommit();
+      }, 5600)
+    };
+  }
+}
+
+function initSwipeToDismiss() {
+  var root = document.getElementById('viewContainer');
+  if (!root || root.dataset.swipeBound === '1') return;
+  root.dataset.swipeBound = '1';
+
+  var active = null;
+
+  root.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) return;
+    if (e.target.closest('button, a, input, textarea, select, iframe')) return;
+    var card = e.target.closest('.swipe-card');
+    if (!card) return;
+    if (card.classList.contains('is-expanded') || card.querySelector('.expand-panel.open')) return;
+    var wrap = card.closest('.swipe-wrap');
+    if (!wrap) return;
+
+    var t = e.touches[0];
+    var width = card.offsetWidth || 320;
+    active = {
+      card: card,
+      wrap: wrap,
+      startX: t.clientX,
+      startY: t.clientY,
+      dx: 0,
+      width: width,
+      threshold: Math.min(130, Math.max(84, width * 0.34)),
+      axis: null,
+      armed: false
+    };
+  }, { passive: true });
+
+  root.addEventListener('touchmove', function (e) {
+    if (!active || !e.touches || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    var dx = t.clientX - active.startX;
+    var dy = t.clientY - active.startY;
+
+    if (!active.axis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        active.axis = 'y';
+        return;
+      }
+      active.axis = 'x';
+      active.card.classList.remove('is-returning');
+      active.card.classList.add('is-dragging');
+      active.wrap.classList.add('is-swiping');
+    }
+
+    if (active.axis !== 'x') return;
+    e.preventDefault();
+
+    active.dx = dx;
+    var dampened = Math.max(-active.width * 0.85, Math.min(active.width * 0.85, dx));
+    active.card.style.transform = 'translate3d(' + dampened + 'px, 0, 0)';
+
+    var nowArmed = Math.abs(dx) >= active.threshold;
+    if (nowArmed !== active.armed) {
+      active.armed = nowArmed;
+      active.wrap.classList.toggle('is-armed', nowArmed);
+      if (nowArmed && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(10); } catch (vibErr) {}
+      }
+    }
+  }, { passive: false });
+
+  function finishTouch() {
+    if (!active) return;
+    var cur = active;
+    active = null;
+    cur.card.classList.remove('is-dragging');
+
+    if (cur.axis !== 'x') return;
+
+    if (cur.armed) {
+      var dir = cur.dx >= 0 ? 1 : -1;
+      var swipeType = cur.card.getAttribute('data-swipe-type');
+      var swipeId = cur.card.getAttribute('data-swipe-id');
+      cur.wrap.style.maxHeight = cur.wrap.offsetHeight + 'px';
+      cur.card.classList.add('is-dismissing');
+      cur.card.style.transform = 'translate3d(' + (dir * (cur.width + 32)) + 'px, 0, 0)';
+      cur.card.style.opacity = '0';
+      setTimeout(function () {
+        cur.wrap.classList.add('is-collapsing');
+      }, 150);
+      setTimeout(function () {
+        commitSwipeDismiss(swipeType, swipeId);
+      }, 330);
+    } else {
+      cur.card.classList.add('is-returning');
+      cur.card.style.transform = 'translate3d(0, 0, 0)';
+      setTimeout(function () {
+        cur.card.classList.remove('is-returning');
+        cur.card.style.transform = '';
+        cur.wrap.classList.remove('is-swiping', 'is-armed');
+      }, 230);
+    }
+  }
+
+  root.addEventListener('touchend', finishTouch, { passive: true });
+  root.addEventListener('touchcancel', finishTouch, { passive: true });
+  window.addEventListener('pagehide', flushPendingAlertCommit);
 }
 
 function toggleBriefBody(rowIndex) {
@@ -1747,6 +1939,7 @@ function toggleBriefRead(rowIndex) {
   } else {
     state.readBriefIds.add(rowIndex);
     state.lastDismissedBrief = rowIndex;
+    state.lastUndoAction = { type: 'brief', rowIndex: rowIndex };
     updateNavCounts();
     renderCurrentView();
     showToast('Marked as read', true);
@@ -1754,15 +1947,56 @@ function toggleBriefRead(rowIndex) {
   }
 }
 
-function undoLastBrief() {
-  if (state.lastDismissedBrief === null) return;
-  var rowIndex = state.lastDismissedBrief;
-  state.lastDismissedBrief = null;
-  state.readBriefIds.delete(rowIndex);
+function undoLastAction() {
+  var act = state.lastUndoAction;
+  if (!act && state.lastDismissedBrief !== null) {
+    act = { type: 'brief', rowIndex: state.lastDismissedBrief };
+  }
+  if (!act) return;
+  state.lastUndoAction = null;
   document.getElementById('toastBar').classList.remove('show');
-  updateNavCounts();
-  renderCurrentView();
-  if (isAppsScript()) getBackendRun().unmarkBriefRead(rowIndex);
+
+  if (act.type === 'brief') {
+    state.lastDismissedBrief = null;
+    state.readBriefIds.delete(act.rowIndex);
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+    if (isAppsScript()) getBackendRun().unmarkBriefRead(act.rowIndex);
+    return;
+  }
+
+  if (act.type === 'inbox') {
+    var item = state.inbox.find(function (m) { return m.threadId === act.threadId; });
+    if (item) item.isUnread = true;
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+    if (isAppsScript()) getBackendRun().markEmailReadStatus(act.threadId, false);
+    else {
+      var mItem = mockStore.inbox.find(function (m) { return m.threadId === act.threadId; });
+      if (mItem) mItem.isUnread = true;
+    }
+    return;
+  }
+
+  if (act.type === 'alert') {
+    if (state.pendingAlertCommit && state.pendingAlertCommit.rowIndex === act.rowIndex) {
+      if (state.pendingAlertCommit.timer) clearTimeout(state.pendingAlertCommit.timer);
+      state.pendingAlertCommit = null;
+    }
+    if (act.item && !state.alerts.some(function (a) { return a.rowIndex === act.rowIndex; })) {
+      var insertAt = Math.max(0, Math.min(act.idx || 0, state.alerts.length));
+      state.alerts.splice(insertAt, 0, act.item);
+    }
+    updateNavCounts();
+    saveUiCache();
+    renderCurrentView();
+  }
+}
+
+function undoLastBrief() {
+  undoLastAction();
 }
 
 // ==========================================
@@ -3225,6 +3459,7 @@ window.kuronekoPatrol = kuronekoPatrol;
 // ==========================================
 consumeConnectHash();
 initDesktopBridge();
+initSwipeToDismiss();
 renderThemeSwitchers();
 kuronekoPatrol.start();
 updateConnectionUi();
