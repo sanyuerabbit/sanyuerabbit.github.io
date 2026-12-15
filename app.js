@@ -485,6 +485,12 @@ function setTheme(themeId) {
   try {
     localStorage.setItem(THEME_STORAGE_KEY, target);
   } catch (e) {}
+  try {
+    if (window.KuronekoBridge && typeof window.KuronekoBridge.onThemeChange === 'function') {
+      var isDarkTheme = (THEME_SCHEME_MAP[target] || '').indexOf('dark') !== -1;
+      window.KuronekoBridge.onThemeChange(target, THEME_BG_MAP[target] || '', isDarkTheme);
+    }
+  } catch (e) {}
   renderThemeSwitchers();
   closeMobileThemePopover(true);
 }
@@ -784,10 +790,12 @@ function loadDashboardData() {
       setLoading(false, 'UPDATED ' + state.updatedAt);
       saveUiCache();
       renderCurrentView();
+      notifyAndroidSyncFinished();
     })
     .withFailureHandler(function (err) {
       setLoading(false, 'SYNC ERROR');
       showToast('Dashboard load failed: ' + (err.message || err), false);
+      notifyAndroidSyncFinished();
     })
     .getDashboardData();
 }
@@ -2519,6 +2527,45 @@ function sendDesktopCmd(cmd, value) {
   } catch (e) {}
 }
 
+function notifyAndroidSyncFinished() {
+  try {
+    if (window.KuronekoBridge && typeof window.KuronekoBridge.onSyncFinished === 'function') {
+      window.KuronekoBridge.onSyncFinished();
+    }
+  } catch (e) {}
+}
+
+function initAndroidBridge() {
+  window.onKuronekoFoldChange = function (mode) {
+    if (mode === 'inner' || mode === 'cover') {
+      document.documentElement.dataset.fold = mode;
+    }
+  };
+  window.onKuronekoSharedText = function (text) {
+    var clean = String(text || '').trim();
+    if (!clean) return;
+    openIdeaModal();
+    var txt = document.getElementById('ideaContent');
+    if (txt) {
+      txt.value = clean;
+      txt.focus();
+    }
+  };
+  try {
+    if (window.KuronekoBridge) {
+      if (typeof window.KuronekoBridge.getFoldState === 'function') {
+        var mode = window.KuronekoBridge.getFoldState();
+        if (mode === 'inner' || mode === 'cover') {
+          document.documentElement.dataset.fold = mode;
+        }
+      }
+      if (typeof window.KuronekoBridge.notifyReady === 'function') {
+        window.KuronekoBridge.notifyReady();
+      }
+    }
+  } catch (e) {}
+}
+
 function initDesktopBridge() {
   if (!isDesktopTray()) return;
   try {
@@ -3459,6 +3506,7 @@ window.kuronekoPatrol = kuronekoPatrol;
 // ==========================================
 consumeConnectHash();
 initDesktopBridge();
+initAndroidBridge();
 initSwipeToDismiss();
 renderThemeSwitchers();
 kuronekoPatrol.start();

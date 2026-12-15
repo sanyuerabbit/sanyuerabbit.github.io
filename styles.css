@@ -2047,6 +2047,74 @@ button, input, select, textarea {
   }
 }
 
+/* Galaxy Z Fold 8 Inner Screen unlock (600px..767px unfolded portrait):
+   restore desktop sidebar + mini calendar while keeping compact proportions */
+@media (min-width: 600px) and (max-width: 767px) {
+  html[data-fold="inner"] .app-shell {
+    flex-direction: row;
+  }
+
+  html[data-fold="inner"] .sidebar {
+    width: 224px;
+    height: 100vh;
+    height: 100dvh;
+    position: sticky;
+    top: 0;
+    border-right: 1px solid var(--border-strong);
+    border-bottom: none;
+    padding: 14px 12px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+
+  html[data-fold="inner"] .brand-block {
+    padding-bottom: 10px;
+    flex-wrap: nowrap;
+  }
+
+  html[data-fold="inner"] .mobile-header-actions {
+    display: none;
+  }
+
+  html[data-fold="inner"] .nav-list {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    overflow-x: visible;
+    gap: 4px;
+    padding-bottom: 0;
+  }
+
+  html[data-fold="inner"] .nav-btn {
+    width: 100%;
+    flex: none;
+    justify-content: space-between;
+    padding: 8px 10px;
+    font-size: 11px;
+  }
+
+  html[data-fold="inner"] .sidebar-cal,
+  html[data-fold="inner"] .cat-track-sidebar {
+    display: block !important;
+  }
+
+  html[data-fold="inner"] .sidebar-footer {
+    display: flex !important;
+  }
+
+  html[data-fold="inner"] .desktop-refresh-btn {
+    display: inline-flex !important;
+  }
+
+  html[data-fold="inner"] .main-area {
+    padding: 16px 16px calc(72px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html[data-fold="inner"] .toast {
+    left: auto;
+    right: 16px;
+  }
+}
+
 /* ==========================================
    11. PWA CONNECTION & STATUS CONTROLS
    ========================================== */
