@@ -285,14 +285,34 @@ function updateConnectionUi() {
   }
 }
 
+function toggleSecretVisibility(inputId, btnEl) {
+  var input = document.getElementById(inputId);
+  if (!input) return;
+  var showing = input.type === 'text';
+  input.type = showing ? 'password' : 'text';
+  var btn = btnEl || document.querySelector('[data-toggle-secret="' + inputId + '"]');
+  if (btn) {
+    btn.textContent = showing ? 'SHOW' : 'HIDE';
+    btn.setAttribute('aria-pressed', showing ? 'false' : 'true');
+  }
+}
+
 function openConnectModal() {
   var modal = document.getElementById('connectModal');
   if (!modal) return;
   var c = getConnConfig();
   var urlEl = document.getElementById('connApiUrl');
   var tokEl = document.getElementById('connApiToken');
+  var tokToggle = document.querySelector('[data-toggle-secret="connApiToken"]');
   if (urlEl) urlEl.value = c.apiUrl || '';
-  if (tokEl) tokEl.value = c.apiToken || '';
+  if (tokEl) {
+    tokEl.value = c.apiToken || '';
+    tokEl.type = 'password';
+  }
+  if (tokToggle) {
+    tokToggle.textContent = 'SHOW';
+    tokToggle.setAttribute('aria-pressed', 'false');
+  }
   if (!modal.open && typeof modal.showModal === 'function') {
     modal.showModal();
   }
@@ -3625,7 +3645,10 @@ function renderSettingsView(container) {
           '</div>' +
           '<div class="form-field full">' +
             '<label class="field-label mono" for="setApiToken">API TOKEN</label>' +
-            '<input id="setApiToken" class="input mono" type="password" value="' + escapeHtml(c.apiToken) + '" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />' +
+            '<div class="input-with-action">' +
+              '<input id="setApiToken" class="input mono" type="password" value="' + escapeHtml(c.apiToken) + '" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />' +
+              '<button type="button" class="btn btn-xs mono input-action-btn" data-toggle-secret="setApiToken" aria-pressed="false" onclick="toggleSecretVisibility(\'setApiToken\', this)">SHOW</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="action-group" style="justify-content:space-between;">' +

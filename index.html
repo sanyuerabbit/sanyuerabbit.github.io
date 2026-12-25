@@ -231,7 +231,10 @@
         </div>
         <div class="form-field full">
           <label class="field-label mono" for="connApiToken">API TOKEN *</label>
-          <input id="connApiToken" class="input mono" type="password" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />
+          <div class="input-with-action">
+            <input id="connApiToken" class="input mono" type="password" placeholder="Paste your secret API_TOKEN..." autocomplete="off" />
+            <button type="button" class="btn btn-xs mono input-action-btn" data-toggle-secret="connApiToken" aria-pressed="false" onclick="toggleSecretVisibility('connApiToken', this)">SHOW</button>
+          </div>
         </div>
       </div>
       <div class="action-group" style="justify-content:space-between;">

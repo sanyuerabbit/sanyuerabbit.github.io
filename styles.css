@@ -1874,6 +1874,23 @@ button, input, select, textarea {
   letter-spacing: 0.06em;
 }
 
+.input-with-action {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.input-with-action .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.input-with-action .input-action-btn {
+  flex: 0 0 auto;
+  min-width: 54px;
+  justify-content: center;
+}
+
 .checkbox-row {
   display: flex;
   align-items: center;
