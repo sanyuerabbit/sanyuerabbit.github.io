@@ -3590,8 +3590,31 @@ function clearLocalUiCache() {
     localStorage.removeItem(CACHE_STORAGE_KEY);
   } catch (e) {}
   state.emailCache = {};
-  showToast('Local cache cleared', false);
-  refreshAll();
+  showToast('Clearing app cache & reloading...', false);
+
+  var tasks = [];
+  if (window.caches && typeof window.caches.keys === 'function') {
+    tasks.push(
+      window.caches.keys()
+        .then(function (keys) {
+          return Promise.all(keys.map(function (k) { return window.caches.delete(k); }));
+        })
+        .catch(function () {})
+    );
+  }
+  if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+    tasks.push(
+      navigator.serviceWorker.getRegistrations()
+        .then(function (regs) {
+          return Promise.all(regs.map(function (r) { return r.unregister(); }));
+        })
+        .catch(function () {})
+    );
+  }
+
+  Promise.all(tasks).finally(function () {
+    window.location.reload();
+  });
 }
 
 function copyDevicePairingLink() {
@@ -4384,6 +4407,17 @@ loadScheduleAndTasks();
 
 if ('serviceWorker' in navigator && window.location.protocol.indexOf('http') === 0) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js').catch(function () {});
+    var hadController = Boolean(navigator.serviceWorker.controller);
+    var reloadedOnSwUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController || reloadedOnSwUpdate) return;
+      reloadedOnSwUpdate = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then(function (reg) {
+        if (reg && typeof reg.update === 'function') reg.update().catch(function () {});
+      })
+      .catch(function () {});
   });
 }
