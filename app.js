@@ -436,6 +436,7 @@ const state = {
     dndWarning: false,
     autoClipboardPcToPhone: true,
     chatPopupEnabled: true,
+    peerSupportsFileTransfer: true,
     permissions: {
       smsOtpGranted: false,
       notifListenerEnabled: false,
@@ -2631,10 +2632,12 @@ function getLinkRenderSignature(ls) {
     dndWarning: ls.dndWarning,
     autoClipboardPcToPhone: ls.autoClipboardPcToPhone,
     chatPopupEnabled: ls.chatPopupEnabled,
+    peerSupportsFileTransfer: ls.peerSupportsFileTransfer,
     permissions: ls.permissions,
     whitelist: ls.whitelist,
     recentOtps: ls.recentOtps,
     recentChats: ls.recentChats,
+    transfers: ls.transfers,
     pairing: ls.pairing ? {
       active: ls.pairing.active,
       code: ls.pairing.code,
@@ -2712,6 +2715,7 @@ function applyIncomingLinkState(raw) {
     dndWarning: Boolean(raw.dndWarning),
     autoClipboardPcToPhone: raw.autoClipboardPcToPhone !== false,
     chatPopupEnabled: raw.chatPopupEnabled !== false,
+    peerSupportsFileTransfer: Boolean(raw.peerSupportsFileTransfer),
     permissions: raw.permissions && typeof raw.permissions === 'object' ? {
       smsOtpGranted: Boolean(raw.permissions.smsOtpGranted),
       notifListenerEnabled: Boolean(raw.permissions.notifListenerEnabled),
@@ -2720,6 +2724,7 @@ function applyIncomingLinkState(raw) {
     whitelist: normalizeLinkWhitelist(raw.whitelist),
     recentOtps: Array.isArray(raw.recentOtps) ? raw.recentOtps : [],
     recentChats: Array.isArray(raw.recentChats) ? raw.recentChats : [],
+    transfers: Array.isArray(raw.transfers) ? raw.transfers : [],
     pairing: raw.pairing && typeof raw.pairing === 'object' ? {
       active: Boolean(raw.pairing.active),
       code: String(raw.pairing.code || ''),
@@ -2767,6 +2772,7 @@ function initPreviewLinkState() {
     dndWarning: false,
     autoClipboardPcToPhone: true,
     chatPopupEnabled: true,
+    peerSupportsFileTransfer: true,
     permissions: {
       smsOtpGranted: true,
       notifListenerEnabled: true,
@@ -2824,6 +2830,24 @@ function initPreviewLinkState() {
         lastReplyStatus: '',
         lastReplyError: '',
         lastReplyAt: 0
+      }
+    ],
+    transfers: [
+      {
+        transferId: 'tr-prev-1',
+        direction: 'phone_to_pc',
+        label: 'Marina Bay Photos (6 files)',
+        status: 'completed',
+        fileCount: 6,
+        completedFiles: 6,
+        currentFileName: 'IMG_4026.jpg',
+        bytesTransferred: 24641536,
+        totalBytes: 24641536,
+        speedBps: 19400000,
+        savedPath: 'Downloads/Kuroneko/Marina Bay Photos',
+        canOpen: true,
+        error: '',
+        ts: Date.now() - 120000
       }
     ],
     pairing: { active: false, code: '', expiresAt: 0, attemptsRemaining: 3 },
@@ -2958,6 +2982,8 @@ function handlePreviewLinkCommand(cmd, payload) {
     ls.isRinging = false;
     ls.recentOtps = [];
     ls.recentChats = [];
+    ls.transfers = [];
+    ls.peerSupportsFileTransfer = false;
     showToast('Device unpaired (Preview)', false);
   } else if (cmd === 'link.copyOtp') {
     showToast('Copied OTP via native clipboard guard (Preview)', false);
@@ -2984,6 +3010,44 @@ function handlePreviewLinkCommand(cmd, payload) {
     showToast('Desktop chat mini-cards ' + (ls.chatPopupEnabled ? 'enabled' : 'off'), false);
   } else if (cmd === 'link.clearChats') {
     ls.recentChats = [];
+  } else if (cmd === 'link.pickSendFiles' || cmd === 'link.pickSendFolder') {
+    var isFolder = cmd === 'link.pickSendFolder';
+    var tid = 'tr-prev-' + Date.now();
+    var totalBytes = isFolder ? 38500000 : 12400000;
+    var fCount = isFolder ? 8 : 2;
+    ls.transfers = ls.transfers || [];
+    ls.transfers.unshift({
+      transferId: tid,
+      direction: 'pc_to_phone',
+      label: isFolder ? 'Design Assets (8 files)' : '2 files',
+      status: 'transferring',
+      fileCount: fCount,
+      completedFiles: 1,
+      currentFileName: isFolder ? 'hero-layout.png' : 'invoice-2026.pdf',
+      bytesTransferred: Math.round(totalBytes * 0.42),
+      totalBytes: totalBytes,
+      speedBps: 21500000,
+      savedPath: isFolder ? 'Download/Kuroneko/Design Assets' : 'Download/Kuroneko',
+      canOpen: false,
+      error: '',
+      ts: Date.now()
+    });
+    ls.transfers = ls.transfers.slice(0, 15);
+    showToast(isFolder ? 'Folder transfer started (Preview)' : 'File transfer started (Preview)', false);
+  } else if (cmd === 'link.cancelTransfer') {
+    var cancelTid = (payload && payload.transferId) || payload || '';
+    (ls.transfers || []).forEach(function (t) {
+      if (t.transferId === cancelTid && t.status === 'transferring') {
+        t.status = 'cancelled';
+        t.speedBps = 0;
+        t.error = 'Cancelled';
+      }
+    });
+    showToast('Transfer cancelled (Preview)', false);
+  } else if (cmd === 'link.clearTransfers') {
+    ls.transfers = (ls.transfers || []).filter(function (t) { return t.status === 'transferring'; });
+  } else if (cmd === 'link.openTransferTarget') {
+    showToast('Opens Downloads/Kuroneko in native app (Preview)', false);
   } else if (cmd === 'link.requestSmsPermission' || cmd === 'link.openNotificationSettings' || cmd === 'link.openAppInfoSettings') {
     showToast('Open in Kuroneko Android app to configure phone permissions', false);
   }
@@ -3223,6 +3287,25 @@ function formatLinkTime(ts) {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 }
 
+function formatLinkBytes(bytes) {
+  var n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
+function cancelLinkTransferByIdx(idx) {
+  var t = (state.linkState.transfers || [])[idx];
+  if (!t || !t.transferId) return;
+  sendLinkCommand('link.cancelTransfer', { transferId: t.transferId });
+}
+
+function openLinkTransferByIdx(idx) {
+  var t = (state.linkState.transfers || [])[idx];
+  sendLinkCommand('link.openTransferTarget', { transferId: (t && t.transferId) || '' });
+}
+
 function renderLinkView(container) {
   var ls = state.linkState;
   state.lastLinkRenderSig = getLinkRenderSignature(ls);
@@ -3271,7 +3354,8 @@ function renderLinkView(container) {
         var dirLabel = item.direction === 'phone_to_pc' ? 'Fold 8 -> PC' : 'PC -> Fold 8';
         var kindLabel = item.kind === 'open_url' ? 'Link handoff'
           : (item.kind === 'clipboard_image' ? 'Clipboard image'
-          : (item.kind === 'ring' ? 'Find My Phone' : 'Clipboard text'));
+          : (item.kind === 'file_transfer' ? 'File transfer'
+          : (item.kind === 'ring' ? 'Find My Phone' : 'Clipboard text')));
         var isUrl = item.kind === 'open_url' && /^https?:\/\//i.test(item.summary || '');
         return '<div class="link-feed-row">' +
           '<div class="link-feed-main">' +
@@ -3597,10 +3681,80 @@ function renderLinkView(container) {
     ? '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.sendCurrentClipboard\')">Push PC clipboard</button>'
     : '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pushClipboard\', {})">Send phone clipboard to PC</button>';
 
+  // Phase 3: Bidirectional LAN File & Folder Transfer
+  var transfers = Array.isArray(ls.transfers) ? ls.transfers : [];
+  var canSendFiles = Boolean(ls.connected && ls.peerSupportsFileTransfer);
+  var hasInactiveTransfers = transfers.some(function (t) { return t.status !== 'transferring'; });
+  var transferHintText = ls.connected && !ls.peerSupportsFileTransfer
+    ? 'Update the paired device app to enable Wi-Fi file transfer.'
+    : (isPc
+        ? 'Auto-saves incoming files to Downloads/Kuroneko (256 KB encrypted chunks, SHA-256 verified).'
+        : 'Auto-saves incoming files to Download/Kuroneko. You can also use Android Share -> Send Files to PC.');
+
+  var transferRowsHtml = !transfers.length
+    ? '<div class="link-standby-note">No file transfers yet. Pick files or a whole folder to send directly over Wi-Fi.</div>'
+    : '<div class="link-transfer-list">' + transfers.map(function (t, idx) {
+        var dirLabel = t.direction === 'phone_to_pc' ? 'Fold 8 -> PC' : 'PC -> Fold 8';
+        var pct = t.totalBytes > 0
+          ? Math.max(0, Math.min(100, Math.round((t.bytesTransferred / t.totalBytes) * 100)))
+          : (t.status === 'completed' ? 100 : 0);
+        var statusText = t.status === 'transferring' ? (pct + '%')
+          : (t.status === 'completed' ? 'Saved'
+          : (t.status === 'cancelled' ? 'Cancelled' : 'Failed'));
+        var statusCls = t.status === 'completed' ? 'is-ok'
+          : ((t.status === 'failed' || t.status === 'cancelled') ? 'is-err' : '');
+        var speedText = (t.status === 'transferring' && t.speedBps > 0)
+          ? (' · ' + formatLinkBytes(t.speedBps) + '/s')
+          : '';
+        var detailLine = t.status === 'transferring'
+          ? ((t.currentFileName ? (t.currentFileName + ' · ') : '') + t.completedFiles + '/' + t.fileCount + ' files · ' + formatLinkBytes(t.bytesTransferred) + ' / ' + formatLinkBytes(t.totalBytes) + speedText)
+          : (t.status === 'completed'
+              ? (t.fileCount + (t.fileCount === 1 ? ' file' : ' files') + ' · ' + formatLinkBytes(t.totalBytes) + (t.savedPath ? (' · ' + t.savedPath) : ''))
+              : (t.error || statusText));
+
+        var actionBtn = t.status === 'transferring'
+          ? '<button type="button" class="btn btn-xs btn-danger mono" onclick="cancelLinkTransferByIdx(' + idx + ')">Cancel</button>'
+          : (t.canOpen
+              ? '<button type="button" class="btn btn-xs mono" onclick="openLinkTransferByIdx(' + idx + ')">Open</button>'
+              : '');
+
+        return '<div class="link-transfer-row">' +
+          '<div class="link-transfer-main">' +
+            '<div class="link-transfer-head">' +
+              '<span class="link-transfer-title">' + escapeHtml(t.label || 'File transfer') + '</span>' +
+              '<span class="link-transfer-status mono ' + statusCls + '">' + escapeHtml(statusText) + '</span>' +
+            '</div>' +
+            '<div class="link-feed-meta mono">' + escapeHtml(dirLabel) + ' · ' + escapeHtml(detailLine) + '</div>' +
+            (t.status === 'transferring'
+              ? '<div class="link-transfer-bar"><div class="link-transfer-fill" style="width:' + pct + '%;"></div></div>'
+              : '') +
+          '</div>' +
+          (actionBtn ? ('<div class="action-group">' + actionBtn + '</div>') : '') +
+        '</div>';
+      }).join('') + '</div>';
+
+  var fileTransferPanelHtml =
+    '<section class="panel-box">' +
+      '<div class="section-header">' +
+        '<h2 class="section-title mono">Wi-Fi file transfer</h2>' +
+        '<div class="action-group">' +
+          '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.openTransferTarget\', { transferId: \'\' })">Open folder</button>' +
+          (hasInactiveTransfers ? '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.clearTransfers\', {})">Clear</button>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="link-transfer-actions">' +
+        '<button type="button" class="btn btn-sm btn-accent mono" ' + (canSendFiles ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pickSendFiles\', {})">Send files</button>' +
+        '<button type="button" class="btn btn-sm btn-soft mono" ' + (canSendFiles ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pickSendFolder\', {})">Send folder</button>' +
+      '</div>' +
+      '<div class="link-device-meta" style="margin-bottom:8px;">' + escapeHtml(transferHintText) + '</div>' +
+      transferRowsHtml +
+    '</section>';
+
   var mainToolsColHtml =
     '<div class="link-col">' +
       otpPanelHtml +
       chatInboxHtml +
+      fileTransferPanelHtml +
       '<section class="panel-box">' +
         '<div class="section-header">' +
           '<h2 class="section-title mono">Clipboard &amp; link handoff</h2>' +
@@ -3630,14 +3784,6 @@ function renderLinkView(container) {
     '<div class="link-col">' +
       controlPanelHtml +
       phase2WhitelistPanelHtml +
-      '<section class="panel-box">' +
-        '<div class="section-header">' +
-          '<h2 class="section-title mono">Coming next</h2>' +
-        '</div>' +
-        '<div class="link-roadmap-list">' +
-          '<div><strong>Phase 3 · Wi-Fi File Transfer:</strong> Direct encrypted file &amp; folder sharing saved to Downloads/Kuroneko.</div>' +
-        '</div>' +
-      '</section>' +
     '</div>';
 
   container.innerHTML =
