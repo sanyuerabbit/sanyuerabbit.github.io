@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kuroneko-shell-v8.2.4';
+const CACHE_NAME = 'kuroneko-shell-v8.2.5';
 const SHELL_ASSETS = [
   './',
   './index.html',

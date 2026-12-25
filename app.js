@@ -465,7 +465,8 @@ const state = {
     topMost: true,
     autoStart: false,
     hotkey: 'Alt+Q',
-    hotkeyActive: true
+    hotkeyActive: true,
+    nativeHotkeyRecorder: false
   },
   hotkeyRecording: false
 };
@@ -806,7 +807,7 @@ function switchTab(tab) {
     loadScheduleAndTasks();
   } else if (tab === 'link') {
     requestLinkStateRefresh();
-    renderCurrentView();
+    renderCurrentView(true);
   } else if (tab === 'settings') {
     if (isDesktopTray()) sendDesktopCmd('getState');
     if (!state.preferencesLoaded) loadPreferences();
@@ -847,7 +848,7 @@ function loadDashboardData() {
       updateNavCounts();
       setLoading(false, 'UPDATED ' + state.updatedAt);
       saveUiCache();
-      renderCurrentView();
+      if (state.activeTab !== 'link' && state.activeTab !== 'settings') renderCurrentView();
       notifyAndroidSyncFinished();
     })
     .withFailureHandler(function (err) {
@@ -862,7 +863,7 @@ function loadInboxEmails() {
   if (!isAppsScript()) {
     state.inbox = mockStore.inbox.slice();
     updateNavCounts();
-    renderCurrentView();
+    if (state.activeTab !== 'link' && state.activeTab !== 'settings') renderCurrentView();
     return;
   }
 
@@ -871,7 +872,7 @@ function loadInboxEmails() {
       state.inbox = Array.isArray(list) ? list : [];
       updateNavCounts();
       saveUiCache();
-      renderCurrentView();
+      if (state.activeTab !== 'link' && state.activeTab !== 'settings') renderCurrentView();
     })
     .withFailureHandler(function (err) {
       showToast('Inbox load failed: ' + (err.message || err), false);
@@ -901,7 +902,7 @@ function loadScheduleAndTasks(listIdOverride) {
     state.tasks = (mockStore.tasksByList[state.activeListId] || []).slice();
     updateNavCounts();
     renderSidebarCalendar();
-    renderCurrentView();
+    if (state.activeTab !== 'link' && state.activeTab !== 'settings') renderCurrentView();
     return;
   }
 
@@ -917,7 +918,7 @@ function loadScheduleAndTasks(listIdOverride) {
       updateNavCounts();
       renderSidebarCalendar();
       saveUiCache();
-      renderCurrentView();
+      if (state.activeTab !== 'link' && state.activeTab !== 'settings') renderCurrentView();
     })
     .withFailureHandler(function (err) {
       showToast('Schedule load failed: ' + (err.message || err), false);
@@ -1043,7 +1044,11 @@ function selectCalendarDate(isoDate) {
 // ==========================================
 // 8. MAIN VIEW DISPATCHER
 // ==========================================
-function renderCurrentView() {
+function renderCurrentView(force) {
+  if (state.activeTab === 'link' && !force && isEditingLinkForm()) {
+    state.linkRenderDeferred = true;
+    return;
+  }
   var container = document.getElementById('viewContainer');
   if (state.activeTab === 'overview') renderOverview(container);
   else if (state.activeTab === 'alerts') renderAlerts(container);
@@ -2688,7 +2693,7 @@ function applyIncomingLinkState(raw) {
     }
     state.linkRenderDeferred = false;
     state.lastLinkRenderSig = nextSig;
-    renderCurrentView();
+    renderCurrentView(connectionFlipped);
   }
 }
 
@@ -2957,7 +2962,15 @@ function selectDiscoveredPeer(host, port) {
   if (hostEl) hostEl.value = host;
   if (portEl) portEl.value = portStr;
   var codeEl = document.getElementById('linkAndroidCode');
-  if (codeEl) codeEl.focus();
+  if (codeEl) {
+    // Avoid programmatic .focus() from button click on Android WebView (causes detached IME)
+    if (!isAndroidShell()) {
+      codeEl.focus();
+    } else if (typeof codeEl.scrollIntoView === 'function') {
+      codeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+  showToast('PC IP filled (' + host + ') — tap the 6-digit code box', false);
 }
 
 function copyLinkActivitySummary(idx) {
@@ -3147,7 +3160,7 @@ function renderLinkView(container) {
           '</div>' +
           '<div class="form-field full">' +
             '<label class="field-label mono" for="linkAndroidCode">2. 6-DIGIT CODE FROM PC</label>' +
-            '<input id="linkAndroidCode" class="input mono" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" value="' + escapeHtml(draft.code || '') + '" placeholder="Enter 6-digit code shown on PC" oninput="updateLinkDraft(\'code\', this.value)" onblur="flushDeferredLinkRender()" />' +
+            '<input id="linkAndroidCode" class="input mono" type="tel" inputmode="numeric" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="' + escapeHtml(draft.code || '') + '" placeholder="Enter 6-digit code shown on PC" oninput="updateLinkDraft(\'code\', this.value)" onblur="flushDeferredLinkRender()" />' +
           '</div>' +
         '</div>' +
         '<div class="action-group" style="margin-top:10px;justify-content:space-between;">' +
@@ -3307,8 +3320,16 @@ function initDesktopBridge() {
             topMost: Boolean(data.topMost),
             autoStart: Boolean(data.autoStart),
             hotkey: data.hotkey || 'Alt+Q',
-            hotkeyActive: data.hotkeyActive !== false
+            hotkeyActive: data.hotkeyActive !== false,
+            nativeHotkeyRecorder: Boolean(data.nativeHotkeyRecorder)
           };
+          if (typeof data.hotkeyRecording === 'boolean') {
+            state.hotkeyRecording = data.hotkeyRecording;
+            if (!data.hotkeyRecording) {
+              window.removeEventListener('keydown', onHotkeyRecordKeydown, true);
+              window.removeEventListener('blur', onHotkeyRecordBlur);
+            }
+          }
           if (data.error) showToast(data.error, false);
           if (state.activeTab === 'settings') renderCurrentView();
         } else if (data && data.type === 'linkState') {
@@ -3742,8 +3763,11 @@ function startHotkeyRecording() {
   if (state.hotkeyRecording) return;
   state.hotkeyRecording = true;
   sendDesktopCmd('setHotkeyRecording', true);
-  window.addEventListener('keydown', onHotkeyRecordKeydown, true);
-  window.addEventListener('blur', onHotkeyRecordBlur);
+  // Only attach JS keydown fallback if running an older tray build without native WH_KEYBOARD_LL recorder
+  if (!state.desktopState.nativeHotkeyRecorder) {
+    window.addEventListener('keydown', onHotkeyRecordKeydown, true);
+    window.addEventListener('blur', onHotkeyRecordBlur);
+  }
   if (state.activeTab === 'settings') renderCurrentView();
 }
 
