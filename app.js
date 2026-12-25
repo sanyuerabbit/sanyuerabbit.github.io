@@ -400,6 +400,34 @@ const state = {
   activeListId: '',
   tasks: [],
 
+  // Kuroneko Link (LAN Bridge) State
+  linkState: {
+    hostRole: 'preview',
+    serviceRunning: false,
+    paired: false,
+    connected: false,
+    peerName: '',
+    peerIp: '',
+    localIp: '',
+    tcpPort: 47822,
+    batteryPct: null,
+    isCharging: false,
+    isRinging: false,
+    dndWarning: false,
+    autoClipboardPcToPhone: true,
+    pairing: {
+      active: false,
+      code: '',
+      expiresAt: 0,
+      attemptsRemaining: 3
+    },
+    discoveredPeers: [],
+    recentActivity: [],
+    lastError: ''
+  },
+  linkCountdownTimer: null,
+  linkPreviewMode: false,
+
   // Settings: Briefs Preferences, RSS Feeds, Ideas Queue & PC Desktop Tray State
   preferences: [],
   preferencesLoaded: false,
@@ -728,7 +756,7 @@ const mockStore = (function buildMock() {
 // ==========================================
 function switchTab(tab) {
   state.activeTab = tab;
-  ['overview', 'alerts', 'inbox', 'briefs', 'schedule'].forEach(function (t) {
+  ['overview', 'alerts', 'inbox', 'briefs', 'schedule', 'link'].forEach(function (t) {
     var el = document.getElementById('nav' + t.charAt(0).toUpperCase() + t.slice(1));
     if (el) el.classList.toggle('active', t === tab);
   });
@@ -743,12 +771,16 @@ function switchTab(tab) {
     inbox: 'INBOX',
     briefs: 'BRIEFS',
     schedule: 'SCHEDULE',
+    link: 'LINK',
     settings: 'SETTINGS'
   };
   document.getElementById('viewTitle').textContent = titles[tab] || 'TERMINAL';
 
   if (tab === 'schedule' && !state.scheduleLoaded) {
     loadScheduleAndTasks();
+  } else if (tab === 'link') {
+    requestLinkStateRefresh();
+    renderCurrentView();
   } else if (tab === 'settings') {
     if (isDesktopTray()) sendDesktopCmd('getState');
     if (!state.preferencesLoaded) loadPreferences();
@@ -991,6 +1023,7 @@ function renderCurrentView() {
   else if (state.activeTab === 'alerts') renderAlerts(container);
   else if (state.activeTab === 'inbox') renderInbox(container);
   else if (state.activeTab === 'briefs') renderBriefs(container);
+  else if (state.activeTab === 'link') renderLinkView(container);
   else if (state.activeTab === 'settings') renderSettingsView(container);
   else renderScheduleView(container);
 }
@@ -2519,12 +2552,566 @@ function isDesktopTray() {
   return Boolean(window.__KURONEKO_DESKTOP__ || window.__AI_BUTLER_DESKTOP__ || (window.chrome && window.chrome.webview));
 }
 
+function isAndroidShell() {
+  return Boolean(window.__KURONEKO_ANDROID__ || window.KuronekoBridge);
+}
+
 function sendDesktopCmd(cmd, value) {
   try {
     if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
       window.chrome.webview.postMessage({ cmd: cmd, value: value });
     }
   } catch (e) {}
+}
+
+function applyIncomingLinkState(raw) {
+  if (!raw || typeof raw !== 'object') return;
+  state.linkPreviewMode = false;
+  state.linkState = {
+    hostRole: raw.hostRole || (isDesktopTray() ? 'pc' : (isAndroidShell() ? 'android' : 'preview')),
+    serviceRunning: Boolean(raw.serviceRunning),
+    paired: Boolean(raw.paired),
+    connected: Boolean(raw.connected),
+    peerName: raw.peerName || '',
+    peerIp: raw.peerIp || '',
+    localIp: raw.localIp || '',
+    tcpPort: Number(raw.tcpPort) || 47822,
+    batteryPct: typeof raw.batteryPct === 'number' ? raw.batteryPct : null,
+    isCharging: Boolean(raw.isCharging),
+    isRinging: Boolean(raw.isRinging),
+    dndWarning: Boolean(raw.dndWarning),
+    autoClipboardPcToPhone: raw.autoClipboardPcToPhone !== false,
+    pairing: raw.pairing && typeof raw.pairing === 'object' ? {
+      active: Boolean(raw.pairing.active),
+      code: String(raw.pairing.code || ''),
+      expiresAt: Number(raw.pairing.expiresAt) || 0,
+      attemptsRemaining: Number(raw.pairing.attemptsRemaining) || 0
+    } : { active: false, code: '', expiresAt: 0, attemptsRemaining: 0 },
+    discoveredPeers: Array.isArray(raw.discoveredPeers) ? raw.discoveredPeers : [],
+    recentActivity: Array.isArray(raw.recentActivity) ? raw.recentActivity : [],
+    lastError: String(raw.lastError || '')
+  };
+  syncLinkPairingCountdown();
+  renderLinkBadges();
+  if (state.activeTab === 'link') renderCurrentView();
+}
+
+function initPreviewLinkState() {
+  if (isDesktopTray() || isAndroidShell()) return;
+  state.linkPreviewMode = true;
+  state.linkState = {
+    hostRole: 'preview',
+    serviceRunning: true,
+    paired: true,
+    connected: true,
+    peerName: 'Galaxy Z Fold 8',
+    peerIp: '192.168.1.42',
+    localIp: '192.168.1.10',
+    tcpPort: 47822,
+    batteryPct: 84,
+    isCharging: true,
+    isRinging: false,
+    dndWarning: false,
+    autoClipboardPcToPhone: true,
+    pairing: { active: false, code: '', expiresAt: 0, attemptsRemaining: 3 },
+    discoveredPeers: [
+      { deviceId: 'pc-demo', deviceName: 'DESKTOP-KURONEKO', host: '192.168.1.10', tcpPort: 47822, pairingOpen: false, lastSeenMs: Date.now() }
+    ],
+    recentActivity: [
+      {
+        id: 'prev-1',
+        kind: 'open_url',
+        direction: 'pc_to_phone',
+        summary: 'https://maps.google.com/?q=Marina+Bay+Sands',
+        detail: 'maps.google.com',
+        ts: Date.now() - 180000
+      },
+      {
+        id: 'prev-2',
+        kind: 'clipboard_text',
+        direction: 'phone_to_pc',
+        summary: 'Meeting moved to Level 4 room B at 15:30',
+        detail: '40 chars',
+        ts: Date.now() - 420000
+      },
+      {
+        id: 'prev-3',
+        kind: 'clipboard_image',
+        direction: 'pc_to_phone',
+        summary: 'Image (1280x720)',
+        detail: '312 KB',
+        ts: Date.now() - 960000
+      }
+    ],
+    lastError: ''
+  };
+  renderLinkBadges();
+}
+
+function requestLinkStateRefresh() {
+  if (isDesktopTray()) {
+    sendDesktopCmd('link.getState');
+    return;
+  }
+  if (isAndroidShell()) {
+    try {
+      if (window.KuronekoBridge && typeof window.KuronekoBridge.getLinkState === 'function') {
+        var raw = window.KuronekoBridge.getLinkState();
+        if (raw) applyIncomingLinkState(JSON.parse(raw));
+      }
+    } catch (e) {}
+    return;
+  }
+  if (!state.linkPreviewMode) initPreviewLinkState();
+}
+
+function sendLinkCommand(cmd, payload) {
+  if (isDesktopTray()) {
+    sendDesktopCmd(cmd, payload);
+    return;
+  }
+  if (isAndroidShell()) {
+    try {
+      if (window.KuronekoBridge && typeof window.KuronekoBridge.sendLinkCommand === 'function') {
+        window.KuronekoBridge.sendLinkCommand(cmd, JSON.stringify(payload || {}));
+      }
+    } catch (e) {}
+    return;
+  }
+  handlePreviewLinkCommand(cmd, payload);
+}
+
+function handlePreviewLinkCommand(cmd, payload) {
+  var ls = state.linkState;
+  if (cmd === 'link.startPairing') {
+    var code = String(Math.floor(100000 + Math.random() * 900000));
+    ls.pairing = { active: true, code: code, expiresAt: Date.now() + 30000, attemptsRemaining: 3 };
+    syncLinkPairingCountdown();
+    showToast('Preview pairing code generated (30s)', false);
+  } else if (cmd === 'link.cancelPairing') {
+    ls.pairing = { active: false, code: '', expiresAt: 0, attemptsRemaining: 0 };
+    syncLinkPairingCountdown();
+  } else if (cmd === 'link.setAutoClipboard') {
+    ls.autoClipboardPcToPhone = Boolean(payload);
+    showToast('PC to Phone auto clipboard ' + (ls.autoClipboardPcToPhone ? 'enabled' : 'paused'), false);
+  } else if (cmd === 'link.ringPhone') {
+    var act = (payload && payload.action) || payload || 'start';
+    ls.isRinging = act === 'start';
+    ls.recentActivity.unshift({
+      id: 'prev-' + Date.now(),
+      kind: 'ring',
+      direction: 'pc_to_phone',
+      summary: ls.isRinging ? 'Ring Fold 8 triggered' : 'Ring stopped',
+      detail: 'Preview',
+      ts: Date.now()
+    });
+    showToast(ls.isRinging ? 'Ringing Fold 8 (Preview)' : 'Stopped ringing (Preview)', false);
+  } else if (cmd === 'link.sendClipboardText' && typeof payload === 'string') {
+    ls.recentActivity.unshift({
+      id: 'prev-' + Date.now(),
+      kind: 'clipboard_text',
+      direction: 'pc_to_phone',
+      summary: payload.slice(0, 120),
+      detail: payload.length + ' chars',
+      ts: Date.now()
+    });
+    showToast('Sent clipboard text to Fold 8 (Preview)', false);
+  } else if (cmd === 'link.sendCurrentClipboard') {
+    ls.recentActivity.unshift({
+      id: 'prev-' + Date.now(),
+      kind: 'clipboard_text',
+      direction: 'pc_to_phone',
+      summary: 'Pushed PC clipboard snapshot',
+      detail: 'Native tray',
+      ts: Date.now()
+    });
+    showToast('Pushed PC clipboard (Preview)', false);
+  } else if (cmd === 'link.sendUrl' && typeof payload === 'string') {
+    ls.recentActivity.unshift({
+      id: 'prev-' + Date.now(),
+      kind: 'open_url',
+      direction: 'pc_to_phone',
+      summary: payload.slice(0, 120),
+      detail: 'Handoff',
+      ts: Date.now()
+    });
+    showToast('Opened link on Fold 8 (Preview)', false);
+  } else if (cmd === 'link.unpair') {
+    ls.paired = false;
+    ls.connected = false;
+    ls.peerName = '';
+    ls.peerIp = '';
+    ls.batteryPct = null;
+    ls.isRinging = false;
+    showToast('Device unpaired (Preview)', false);
+  }
+  ls.recentActivity = ls.recentActivity.slice(0, 20);
+  renderLinkBadges();
+  if (state.activeTab === 'link') renderCurrentView();
+}
+
+function syncLinkPairingCountdown() {
+  if (state.linkCountdownTimer) {
+    clearInterval(state.linkCountdownTimer);
+    state.linkCountdownTimer = null;
+  }
+  if (!state.linkState.pairing || !state.linkState.pairing.active) return;
+  state.linkCountdownTimer = setInterval(function () {
+    var remMs = state.linkState.pairing.expiresAt - Date.now();
+    var el = document.getElementById('linkPairingTimer');
+    if (remMs <= 0) {
+      state.linkState.pairing.active = false;
+      clearInterval(state.linkCountdownTimer);
+      state.linkCountdownTimer = null;
+      if (state.activeTab === 'link') renderCurrentView();
+      return;
+    }
+    if (el) {
+      el.textContent = Math.ceil(remMs / 1000) + 's remaining';
+    }
+  }, 500);
+}
+
+function renderLinkBadges() {
+  var ls = state.linkState;
+  var peerLabel = ls.hostRole === 'android' ? (ls.peerName || 'PC') : 'FOLD 8';
+  var battStr = typeof ls.batteryPct === 'number'
+    ? (ls.batteryPct + '%' + (ls.isCharging ? ' ⚡' : ''))
+    : (ls.connected ? 'ON' : 'OFF');
+
+  var navCount = document.getElementById('countLink');
+  if (navCount) {
+    if (ls.isRinging) navCount.textContent = 'RING';
+    else if (ls.connected && typeof ls.batteryPct === 'number') navCount.textContent = ls.batteryPct + '%';
+    else if (ls.connected) navCount.textContent = 'ON';
+    else navCount.textContent = 'OFF';
+  }
+
+  var badgeText = ls.isRinging
+    ? (peerLabel + ' · RINGING')
+    : (ls.connected
+        ? (peerLabel + ' · ' + battStr)
+        : (ls.paired ? (peerLabel + ' · OFFLINE') : 'LINK · OFF'));
+
+  var tb = document.getElementById('topbarLinkBadge');
+  var tbt = document.getElementById('topbarLinkText');
+  if (tb && tbt) {
+    tbt.textContent = badgeText;
+    tb.classList.toggle('is-online', ls.connected && !ls.isRinging);
+    tb.classList.toggle('is-ringing', ls.isRinging);
+  }
+}
+
+function submitLinkClipboardText() {
+  var el = document.getElementById('linkComposerInput');
+  var val = el ? el.value.trim() : '';
+  if (!val) {
+    showToast('Enter text or a URL first', false);
+    return;
+  }
+  if (isAndroidShell()) {
+    sendLinkCommand('link.sendClipboardText', { text: val });
+  } else {
+    sendLinkCommand('link.sendClipboardText', val);
+  }
+  if (el) el.value = '';
+}
+
+function submitLinkOpenUrl() {
+  var el = document.getElementById('linkComposerInput');
+  var val = el ? el.value.trim() : '';
+  if (!/^(https?:\/\/|geo:)/i.test(val)) {
+    showToast('Enter an http://, https://, or geo: link', false);
+    return;
+  }
+  if (isAndroidShell()) {
+    sendLinkCommand('link.sendUrl', { url: val });
+  } else {
+    sendLinkCommand('link.sendUrl', val);
+  }
+  if (el) el.value = '';
+}
+
+function submitAndroidPair() {
+  var hostEl = document.getElementById('linkAndroidHost');
+  var portEl = document.getElementById('linkAndroidPort');
+  var codeEl = document.getElementById('linkAndroidCode');
+  var host = hostEl ? hostEl.value.trim() : '';
+  var port = portEl ? (Number(portEl.value) || 47822) : 47822;
+  var code = codeEl ? codeEl.value.trim() : '';
+  if (!host || !/^\d{6}$/.test(code)) {
+    showToast('Enter PC LAN IP and the 6-digit pairing code', false);
+    return;
+  }
+  sendLinkCommand('link.pair', { host: host, port: port, code: code });
+  showToast('Pairing with ' + host + '...', false);
+}
+
+function selectDiscoveredPeer(host, port) {
+  var hostEl = document.getElementById('linkAndroidHost');
+  var portEl = document.getElementById('linkAndroidPort');
+  if (hostEl) hostEl.value = host;
+  if (portEl) portEl.value = String(port || 47822);
+  var codeEl = document.getElementById('linkAndroidCode');
+  if (codeEl) codeEl.focus();
+}
+
+function copyLinkActivitySummary(idx) {
+  var item = state.linkState.recentActivity[idx];
+  if (!item || !item.summary) return;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(item.summary)
+      .then(function () { showToast('Copied to clipboard', false); })
+      .catch(function () { showToast('Copy failed', false); });
+  }
+}
+
+function formatLinkTime(ts) {
+  if (!ts) return '';
+  var d = new Date(ts);
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+function renderLinkView(container) {
+  var ls = state.linkState;
+  var isAndroid = ls.hostRole === 'android' || isAndroidShell();
+  var isPc = !isAndroid;
+  var peerTitle = ls.paired ? (ls.peerName || (isAndroid ? 'Windows PC' : 'Galaxy Z Fold 8')) : 'No paired device';
+  var statusLine = ls.connected
+    ? ('Connected over LAN · ' + (ls.peerIp || 'local') + ':' + ls.tcpPort)
+    : (ls.paired
+        ? ('Paired · Waiting on same Wi-Fi' + (ls.localIp ? (' · PC IP ' + ls.localIp + ':' + ls.tcpPort) : ''))
+        : ('Same-LAN Wi-Fi direct only' + (ls.localIp ? (' · PC IP ' + ls.localIp + ':' + ls.tcpPort) : '')));
+
+  var batteryHtml = typeof ls.batteryPct === 'number'
+    ? '<div class="link-battery-readout mono">' +
+        '<div class="link-battery-bar"><div class="link-battery-fill" style="width:' + Math.max(0, Math.min(100, ls.batteryPct)) + '%;"></div></div>' +
+        '<span>' + ls.batteryPct + '%' + (ls.isCharging ? ' Charging' : '') + '</span>' +
+      '</div>'
+    : '<span class="link-device-meta mono">' + (ls.connected ? 'Battery syncing' : 'Offline') + '</span>';
+
+  var ringBtnHtml = '';
+  if (isPc) {
+    ringBtnHtml = ls.isRinging
+      ? '<button type="button" class="btn btn-sm btn-danger mono" onclick="sendLinkCommand(\'link.ringPhone\', { action: \'stop\' })">Stop ringing</button>'
+      : '<button type="button" class="btn btn-sm btn-accent mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.ringPhone\', { action: \'start\' })">Ring Fold 8</button>';
+  } else if (ls.isRinging) {
+    ringBtnHtml = '<button type="button" class="btn btn-sm btn-danger mono" onclick="sendLinkCommand(\'link.stopRing\', {})">Stop ringing</button>';
+  }
+
+  var errorHtml = ls.lastError
+    ? '<div class="link-error-note">' + escapeHtml(ls.lastError) + '</div>'
+    : '';
+
+  var dndHtml = ls.dndWarning
+    ? '<div class="link-hint-note">Fold 8 is in Total Silence Do Not Disturb mode. Alarm audio may be muted by Android, so vibration and a high-priority stop alert were triggered.</div>'
+    : '';
+
+  var previewNoteHtml = state.linkPreviewMode
+    ? '<div class="link-hint-note">Browser preview mode is active. Open Kuroneko System inside the Windows Tray app or Galaxy Z Fold 8 app for live encrypted LAN sync.</div>'
+    : '';
+
+  // Activity feed
+  var feedHtml = !ls.recentActivity.length
+    ? '<div class="empty-box mono">No clipboard or link handoff activity yet</div>'
+    : '<div class="link-feed">' + ls.recentActivity.map(function (item, idx) {
+        var dirLabel = item.direction === 'phone_to_pc' ? 'Fold 8 -> PC' : 'PC -> Fold 8';
+        var kindLabel = item.kind === 'open_url' ? 'Link handoff'
+          : (item.kind === 'clipboard_image' ? 'Clipboard image'
+          : (item.kind === 'ring' ? 'Find My Phone' : 'Clipboard text'));
+        var isUrl = item.kind === 'open_url' && /^https?:\/\//i.test(item.summary || '');
+        return '<div class="link-feed-row">' +
+          '<div class="link-feed-main">' +
+            '<div class="link-feed-meta mono">' + escapeHtml(dirLabel) + ' · ' + escapeHtml(kindLabel) + (item.detail ? (' · ' + escapeHtml(item.detail)) : '') + ' · ' + formatLinkTime(item.ts) + '</div>' +
+            '<div class="link-feed-summary">' + escapeHtml(item.summary) + '</div>' +
+          '</div>' +
+          '<div class="action-group">' +
+            (isUrl
+              ? '<a class="btn btn-xs mono" href="' + escapeHtml(item.summary) + '" target="_blank" rel="noopener">Open</a>'
+              : '') +
+            (item.kind === 'clipboard_text' || isUrl
+              ? '<button type="button" class="btn btn-xs mono" onclick="copyLinkActivitySummary(' + idx + ')">Copy</button>'
+              : '') +
+          '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+
+  // Right column: Host-specific pairing & connection controls
+  var controlPanelHtml = '';
+  if (isPc) {
+    var pairingHtml = '';
+    if (ls.pairing && ls.pairing.active) {
+      var remSec = Math.max(0, Math.ceil((ls.pairing.expiresAt - Date.now()) / 1000));
+      pairingHtml =
+        '<div class="link-pairing-box">' +
+          '<div class="link-code-meta mono">Enter this code on Galaxy Z Fold 8</div>' +
+          '<div class="link-code-display mono">' + escapeHtml(ls.pairing.code) + '</div>' +
+          '<div class="link-code-meta mono">' +
+            '<span id="linkPairingTimer">' + remSec + 's remaining</span> · ' +
+            'Attempts left: ' + escapeHtml(ls.pairing.attemptsRemaining) + '/3' +
+          '</div>' +
+          '<div class="action-group">' +
+            '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.cancelPairing\')">Cancel pairing</button>' +
+          '</div>' +
+        '</div>';
+    } else {
+      pairingHtml =
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">6-digit encrypted pairing</span>' +
+            '<span class="settings-row-desc">Generates a 30-second one-time code with ECDH P-256 verification and DPAPI key storage.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-sm btn-accent mono" onclick="sendLinkCommand(\'link.startPairing\')">' + (ls.paired ? 'Re-pair device' : 'Start pairing') + '</button>' +
+        '</div>';
+    }
+
+    controlPanelHtml =
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Pairing &amp; sync settings</h2>' +
+        '</div>' +
+        pairingHtml +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Auto-sync PC clipboard to Fold 8</span>' +
+            '<span class="settings-row-desc">Sends copied text and images up to 10 MB automatically in the background over encrypted TCP.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ls.autoClipboardPcToPhone ? 'btn-accent' : '') + '" onclick="sendLinkCommand(\'link.setAutoClipboard\', ' + (!ls.autoClipboardPcToPhone) + ')">' + (ls.autoClipboardPcToPhone ? 'ON' : 'OFF') + '</button>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">PC LAN endpoint</span>' +
+            '<span class="settings-row-desc mono">' + escapeHtml((ls.localIp || 'Detecting...') + ':' + ls.tcpPort) + '</span>' +
+          '</div>' +
+          (ls.paired
+            ? '<button type="button" class="btn btn-xs btn-danger mono" onclick="sendLinkCommand(\'link.unpair\')">Unpair</button>'
+            : '') +
+        '</div>' +
+      '</section>';
+  } else {
+    var peersHtml = ls.discoveredPeers.length
+      ? '<div class="link-peer-list">' + ls.discoveredPeers.map(function (p) {
+          var jsHost = String(p.host || '').replace(/'/g, "\\'");
+          return '<div class="link-peer-row">' +
+            '<div class="settings-row-info">' +
+              '<span class="settings-row-label">' + escapeHtml(p.deviceName || 'PC') + '</span>' +
+              '<span class="settings-row-desc mono">' + escapeHtml(p.host + ':' + p.tcpPort) + (p.pairingOpen ? ' · Pairing open' : '') + '</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-xs btn-soft mono" onclick="selectDiscoveredPeer(\'' + jsHost + '\', ' + (Number(p.tcpPort) || 47822) + ')">Use</button>' +
+          '</div>';
+        }).join('') + '</div>'
+      : '<div class="link-device-meta">No PC discovered yet. Tap Scan LAN or enter your PC IP below.</div>';
+
+    controlPanelHtml =
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Connect to PC</h2>' +
+          '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.discover\', {})">Scan LAN</button>' +
+        '</div>' +
+        peersHtml +
+        '<div class="form-grid" style="margin-top:10px;">' +
+          '<div class="form-field">' +
+            '<label class="field-label mono" for="linkAndroidHost">PC LAN IP</label>' +
+            '<input id="linkAndroidHost" class="input mono" type="text" value="' + escapeHtml(ls.peerIp || '') + '" placeholder="192.168.1.10" />' +
+          '</div>' +
+          '<div class="form-field">' +
+            '<label class="field-label mono" for="linkAndroidPort">Port</label>' +
+            '<input id="linkAndroidPort" class="input mono" type="number" value="' + escapeHtml(ls.tcpPort || 47822) + '" />' +
+          '</div>' +
+          '<div class="form-field full">' +
+            '<label class="field-label mono" for="linkAndroidCode">6-digit code from PC</label>' +
+            '<input id="linkAndroidCode" class="input mono" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />' +
+          '</div>' +
+        '</div>' +
+        '<div class="action-group" style="margin-top:10px;justify-content:space-between;">' +
+          '<button type="button" class="btn btn-sm btn-accent mono" onclick="submitAndroidPair()">Pair with PC</button>' +
+          (ls.paired
+            ? '<button type="button" class="btn btn-xs btn-danger mono" onclick="sendLinkCommand(\'link.unpair\', {})">Unpair</button>'
+            : '') +
+        '</div>' +
+        '<div class="settings-row" style="margin-top:12px;">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">LAN background service</span>' +
+            '<span class="settings-row-desc">Uses Android 15 connectedDevice foreground service with quick clipboard push.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ls.serviceRunning ? 'btn-accent' : '') + '" onclick="sendLinkCommand(\'link.setServiceEnabled\', { enabled: ' + (!ls.serviceRunning) + ' })">' + (ls.serviceRunning ? 'ON' : 'OFF') + '</button>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Samsung One UI battery tip</span>' +
+            '<span class="settings-row-desc">Set Kuroneko System battery usage to Unrestricted so Wi-Fi link stays active.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.openBatterySettings\', {})">Battery settings</button>' +
+        '</div>' +
+      '</section>';
+  }
+
+  var quickClipActionHtml = isPc
+    ? '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.sendCurrentClipboard\')">Push PC clipboard (text or image)</button>'
+    : '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pushClipboard\', {})">Push phone clipboard to PC</button>';
+
+  container.innerHTML =
+    '<div class="link-workspace">' +
+      previewNoteHtml +
+      errorHtml +
+      dndHtml +
+
+      '<section class="link-status-bar">' +
+        '<div class="link-device-block">' +
+          '<div class="link-device-title">' +
+            '<span class="link-mini-dot" style="background:' + (ls.isRinging ? 'var(--danger)' : (ls.connected ? '#16a34a' : 'var(--text-muted)')) + ';"></span>' +
+            '<span>' + escapeHtml(peerTitle) + '</span>' +
+          '</div>' +
+          '<div class="link-device-meta mono">' + escapeHtml(statusLine) + '</div>' +
+        '</div>' +
+        '<div class="link-telemetry-row">' +
+          batteryHtml +
+          ringBtnHtml +
+        '</div>' +
+      '</section>' +
+
+      '<div class="link-grid">' +
+        '<div class="link-col">' +
+          '<section class="panel-box">' +
+            '<div class="section-header">' +
+              '<h2 class="section-title mono">Clipboard &amp; link handoff</h2>' +
+              quickClipActionHtml +
+            '</div>' +
+            '<div class="link-composer">' +
+              '<textarea id="linkComposerInput" class="link-textarea" placeholder="Paste text, a URL, or a map link to hand off over LAN..."></textarea>' +
+              '<div class="link-actions-bar">' +
+                '<span class="link-device-meta">End-to-end AES-256-GCM over local Wi-Fi</span>' +
+                '<div class="action-group">' +
+                  '<button type="button" class="btn btn-sm mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkOpenUrl()">Open link on ' + (isAndroid ? 'PC' : 'Fold 8') + '</button>' +
+                  '<button type="button" class="btn btn-sm btn-accent mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkClipboardText()">Send text</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="panel-box">' +
+            '<div class="section-header">' +
+              '<h2 class="section-title mono">Recent handoff activity</h2>' +
+            '</div>' +
+            feedHtml +
+          '</section>' +
+        '</div>' +
+
+        '<div class="link-col">' +
+          controlPanelHtml +
+
+          '<section class="panel-box">' +
+            '<div class="section-header">' +
+              '<h2 class="section-title mono">Upcoming Link modules</h2>' +
+            '</div>' +
+            '<div class="link-roadmap-list">' +
+              '<div><strong>Phase 2 · OTP &amp; Chat Quick-Reply:</strong> Dual-channel SMS + eSender OTP copy popup (never auto-overwrites clipboard) and whitelisted WhatsApp / SMS / WeChat cards.</div>' +
+              '<div><strong>Phase 3 · LAN File Transfer:</strong> Bidirectional file and folder streaming with SHA-256 verification saved to Downloads/Kuroneko.</div>' +
+            '</div>' +
+          '</section>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
 }
 
 function notifyAndroidSyncFinished() {
@@ -2551,6 +3138,9 @@ function initAndroidBridge() {
       txt.focus();
     }
   };
+  window.onKuronekoLinkState = function (linkObj) {
+    applyIncomingLinkState(linkObj);
+  };
   try {
     if (window.KuronekoBridge) {
       if (typeof window.KuronekoBridge.getFoldState === 'function') {
@@ -2558,6 +3148,10 @@ function initAndroidBridge() {
         if (mode === 'inner' || mode === 'cover') {
           document.documentElement.dataset.fold = mode;
         }
+      }
+      if (typeof window.KuronekoBridge.getLinkState === 'function') {
+        var rawLink = window.KuronekoBridge.getLinkState();
+        if (rawLink) applyIncomingLinkState(JSON.parse(rawLink));
       }
       if (typeof window.KuronekoBridge.notifyReady === 'function') {
         window.KuronekoBridge.notifyReady();
@@ -2587,9 +3181,12 @@ function initDesktopBridge() {
           };
           if (data.error) showToast(data.error, false);
           if (state.activeTab === 'settings') renderCurrentView();
+        } else if (data && data.type === 'linkState') {
+          applyIncomingLinkState(data);
         }
       });
       sendDesktopCmd('getState');
+      sendDesktopCmd('link.getState');
     }
   } catch (e) {}
 }
@@ -3507,6 +4104,7 @@ window.kuronekoPatrol = kuronekoPatrol;
 consumeConnectHash();
 initDesktopBridge();
 initAndroidBridge();
+if (!isDesktopTray() && !isAndroidShell()) initPreviewLinkState();
 initSwipeToDismiss();
 renderThemeSwitchers();
 kuronekoPatrol.start();

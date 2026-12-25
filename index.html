@@ -86,7 +86,7 @@
         </div>
       </div>
 
-      <!-- 5-MODULE NAVIGATION -->
+      <!-- 6-MODULE NAVIGATION -->
       <nav class="nav-list">
         <button id="navOverview" class="nav-btn mono" onclick="switchTab('overview')">
           <span>OVERVIEW</span>
@@ -106,6 +106,10 @@
         <button id="navSchedule" class="nav-btn mono" onclick="switchTab('schedule')">
           <span>SCHEDULE</span>
           <span id="countTasks" class="nav-count">0</span>
+        </button>
+        <button id="navLink" class="nav-btn mono" onclick="switchTab('link')">
+          <span>LINK</span>
+          <span id="countLink" class="nav-count">OFF</span>
         </button>
       </nav>
 
@@ -140,6 +144,10 @@
           <div class="cat-actor" aria-hidden="true"></div>
         </div>
         <div class="topbar-actions">
+          <button id="topbarLinkBadge" type="button" class="btn btn-xs link-topbar-badge mono" onclick="switchTab('link')" title="Fold 8 LAN Link Status">
+            <span class="link-mini-dot"></span>
+            <span id="topbarLinkText">FOLD 8 · --</span>
+          </button>
           <button id="desktopIdeaBtn" type="button" class="btn btn-soft mono" onclick="openIdeaModal()">+ IDEA</button>
           <button id="refreshBtn" class="btn mono desktop-refresh-btn" onclick="refreshAll()">REFRESH</button>
         </div>
