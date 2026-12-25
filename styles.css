@@ -2836,6 +2836,159 @@ button, input, select, textarea {
   line-height: 1.5;
 }
 
+.link-standby-note {
+  font-size: 13px;
+  color: var(--text-sec);
+  line-height: 1.5;
+}
+
+.link-otp-list,
+.link-chat-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.link-otp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.link-otp-row:last-child {
+  border-bottom: none;
+}
+
+.link-otp-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.link-otp-code {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.link-otp-preview {
+  font-size: 13px;
+  color: var(--text-sec);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.link-chat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.link-chat-row:last-child {
+  border-bottom: none;
+}
+
+.link-chat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.link-chat-sender {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.link-chat-group {
+  font-weight: 400;
+  color: var(--text-sec);
+}
+
+.link-chat-body {
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.link-chat-reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.link-chat-reply-bar .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-chat-status {
+  font-size: 11.5px;
+  color: var(--text-sec);
+}
+
+.link-chat-status.is-ok {
+  color: #16a34a;
+}
+
+.link-chat-status.is-err {
+  color: var(--danger);
+}
+
+.link-perm-strip {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.link-perm-state {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.link-perm-state.is-ok {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.link-custom-pkg-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.link-workspace .settings-row {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.link-workspace .settings-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-workspace .settings-row > .btn,
+.link-workspace .settings-row > .link-perm-state {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 @container main (max-width: 720px) {
   .link-grid {
     grid-template-columns: 1fr;

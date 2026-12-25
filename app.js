@@ -435,6 +435,22 @@ const state = {
     isRinging: false,
     dndWarning: false,
     autoClipboardPcToPhone: true,
+    chatPopupEnabled: true,
+    permissions: {
+      smsOtpGranted: false,
+      notifListenerEnabled: false,
+      notifListenerConnected: false
+    },
+    whitelist: {
+      smsOtpEnabled: true,
+      esenderOtpEnabled: true,
+      whatsappEnabled: true,
+      messagesEnabled: true,
+      wechatPreviewEnabled: true,
+      customOtpPackages: ['com.multibyte.esender', 'com.multibyte.esender.jiedian']
+    },
+    recentOtps: [],
+    recentChats: [],
     pairing: {
       active: false,
       code: '',
@@ -447,7 +463,7 @@ const state = {
   },
   linkCountdownTimer: null,
   linkPreviewMode: false,
-  linkDraft: { host: '', port: '', code: '', composer: '' },
+  linkDraft: { host: '', port: '', code: '', composer: '', customOtpPackages: '', customOtpDirty: false, chatReplies: {} },
   lastLinkRenderSig: '',
   linkRenderDeferred: false,
 
@@ -2614,6 +2630,11 @@ function getLinkRenderSignature(ls) {
     isRinging: ls.isRinging,
     dndWarning: ls.dndWarning,
     autoClipboardPcToPhone: ls.autoClipboardPcToPhone,
+    chatPopupEnabled: ls.chatPopupEnabled,
+    permissions: ls.permissions,
+    whitelist: ls.whitelist,
+    recentOtps: ls.recentOtps,
+    recentChats: ls.recentChats,
     pairing: ls.pairing ? {
       active: ls.pairing.active,
       code: ls.pairing.code,
@@ -2635,8 +2656,30 @@ function isEditingLinkForm() {
 }
 
 function updateLinkDraft(field, value) {
-  if (!state.linkDraft) state.linkDraft = { host: '', port: '', code: '', composer: '' };
+  if (!state.linkDraft) state.linkDraft = { host: '', port: '', code: '', composer: '', customOtpPackages: '', customOtpDirty: false, chatReplies: {} };
   state.linkDraft[field] = String(value == null ? '' : value);
+  if (field === 'customOtpPackages') state.linkDraft.customOtpDirty = true;
+}
+
+function updateChatReplyDraft(chatId, value) {
+  if (!state.linkDraft) state.linkDraft = { host: '', port: '', code: '', composer: '', customOtpPackages: '', customOtpDirty: false, chatReplies: {} };
+  if (!state.linkDraft.chatReplies) state.linkDraft.chatReplies = {};
+  state.linkDraft.chatReplies[chatId] = String(value == null ? '' : value);
+}
+
+function normalizeLinkWhitelist(raw) {
+  var src = raw && typeof raw === 'object' ? raw : {};
+  var pkgs = Array.isArray(src.customOtpPackages)
+    ? src.customOtpPackages.filter(function (p) { return typeof p === 'string' && p.trim().length > 0; }).map(function (p) { return p.trim(); })
+    : ['com.multibyte.esender', 'com.multibyte.esender.jiedian'];
+  return {
+    smsOtpEnabled: src.smsOtpEnabled !== false,
+    esenderOtpEnabled: src.esenderOtpEnabled !== false,
+    whatsappEnabled: src.whatsappEnabled !== false,
+    messagesEnabled: src.messagesEnabled !== false,
+    wechatPreviewEnabled: src.wechatPreviewEnabled !== false,
+    customOtpPackages: pkgs
+  };
 }
 
 function flushDeferredLinkRender() {
@@ -2668,6 +2711,15 @@ function applyIncomingLinkState(raw) {
     isRinging: Boolean(raw.isRinging),
     dndWarning: Boolean(raw.dndWarning),
     autoClipboardPcToPhone: raw.autoClipboardPcToPhone !== false,
+    chatPopupEnabled: raw.chatPopupEnabled !== false,
+    permissions: raw.permissions && typeof raw.permissions === 'object' ? {
+      smsOtpGranted: Boolean(raw.permissions.smsOtpGranted),
+      notifListenerEnabled: Boolean(raw.permissions.notifListenerEnabled),
+      notifListenerConnected: Boolean(raw.permissions.notifListenerConnected)
+    } : { smsOtpGranted: false, notifListenerEnabled: false, notifListenerConnected: false },
+    whitelist: normalizeLinkWhitelist(raw.whitelist),
+    recentOtps: Array.isArray(raw.recentOtps) ? raw.recentOtps : [],
+    recentChats: Array.isArray(raw.recentChats) ? raw.recentChats : [],
     pairing: raw.pairing && typeof raw.pairing === 'object' ? {
       active: Boolean(raw.pairing.active),
       code: String(raw.pairing.code || ''),
@@ -2714,6 +2766,66 @@ function initPreviewLinkState() {
     isRinging: false,
     dndWarning: false,
     autoClipboardPcToPhone: true,
+    chatPopupEnabled: true,
+    permissions: {
+      smsOtpGranted: true,
+      notifListenerEnabled: true,
+      notifListenerConnected: true
+    },
+    whitelist: {
+      smsOtpEnabled: true,
+      esenderOtpEnabled: true,
+      whatsappEnabled: true,
+      messagesEnabled: true,
+      wechatPreviewEnabled: true,
+      customOtpPackages: ['com.multibyte.esender', 'com.multibyte.esender.jiedian']
+    },
+    recentOtps: [
+      {
+        id: 'otp-prev-1',
+        source: 'notification',
+        appLabel: 'eSender',
+        sender: '+852 6789 0000',
+        maskedCode: '48••••',
+        previewText: '【易博通】您的验证码为 ••••••，5分钟内有效。',
+        ts: Date.now() - 45000,
+        expiresAt: Date.now() + 255000
+      }
+    ],
+    recentChats: [
+      {
+        id: 'chat-prev-1',
+        notifKey: '0|com.whatsapp|1|alice',
+        replyToken: 'rt-preview-1',
+        packageName: 'com.whatsapp',
+        appLabel: 'WhatsApp',
+        sender: 'Alice',
+        conversationTitle: 'Weekend Plans',
+        text: 'Are we still meeting near Bugis at 7pm?',
+        canReply: true,
+        ts: Date.now() - 95000,
+        lastReplyText: '',
+        lastReplyStatus: '',
+        lastReplyError: '',
+        lastReplyAt: 0
+      },
+      {
+        id: 'chat-prev-2',
+        notifKey: '0|com.tencent.mm|2|mom',
+        replyToken: '',
+        packageName: 'com.tencent.mm',
+        appLabel: 'WeChat',
+        sender: 'Mom',
+        conversationTitle: '',
+        text: 'Remember to bring an umbrella, it is raining heavily.',
+        canReply: false,
+        ts: Date.now() - 240000,
+        lastReplyText: '',
+        lastReplyStatus: '',
+        lastReplyError: '',
+        lastReplyAt: 0
+      }
+    ],
     pairing: { active: false, code: '', expiresAt: 0, attemptsRemaining: 3 },
     discoveredPeers: [
       { deviceId: 'pc-demo', deviceName: 'DESKTOP-KURONEKO', host: '192.168.1.10', tcpPort: 47822, pairingOpen: false, lastSeenMs: Date.now() }
@@ -2844,7 +2956,36 @@ function handlePreviewLinkCommand(cmd, payload) {
     ls.peerIp = '';
     ls.batteryPct = null;
     ls.isRinging = false;
+    ls.recentOtps = [];
+    ls.recentChats = [];
     showToast('Device unpaired (Preview)', false);
+  } else if (cmd === 'link.copyOtp') {
+    showToast('Copied OTP via native clipboard guard (Preview)', false);
+  } else if (cmd === 'link.dismissOtp') {
+    var dismissId = (payload && payload.id) || payload || '';
+    ls.recentOtps = (ls.recentOtps || []).filter(function (o) { return o.id !== dismissId; });
+  } else if (cmd === 'link.replyChat' && payload && payload.replyToken && payload.text) {
+    (ls.recentChats || []).forEach(function (c) {
+      if (c.replyToken === payload.replyToken) {
+        c.lastReplyText = payload.text;
+        c.lastReplyStatus = 'sent';
+        c.lastReplyError = '';
+        c.lastReplyAt = Date.now();
+        c.canReply = false;
+        c.replyToken = '';
+      }
+    });
+    showToast('Reply dispatched to phone (Preview)', false);
+  } else if (cmd === 'link.setWhitelist' && payload && typeof payload === 'object') {
+    ls.whitelist = normalizeLinkWhitelist(payload);
+    showToast('Whitelist updated (Preview)', false);
+  } else if (cmd === 'link.setChatPopupEnabled') {
+    ls.chatPopupEnabled = Boolean(payload);
+    showToast('Desktop chat mini-cards ' + (ls.chatPopupEnabled ? 'enabled' : 'off'), false);
+  } else if (cmd === 'link.clearChats') {
+    ls.recentChats = [];
+  } else if (cmd === 'link.requestSmsPermission' || cmd === 'link.openNotificationSettings' || cmd === 'link.openAppInfoSettings') {
+    showToast('Open in Kuroneko Android app to configure phone permissions', false);
   }
   ls.recentActivity = ls.recentActivity.slice(0, 20);
   renderLinkBadges();
@@ -2983,6 +3124,99 @@ function copyLinkActivitySummary(idx) {
   }
 }
 
+function copyLinkOtpByIdx(idx) {
+  var otp = (state.linkState.recentOtps || [])[idx];
+  if (!otp || !otp.id) return;
+  sendLinkCommand('link.copyOtp', { id: otp.id });
+}
+
+function dismissLinkOtpByIdx(idx) {
+  var otp = (state.linkState.recentOtps || [])[idx];
+  if (!otp || !otp.id) return;
+  sendLinkCommand('link.dismissOtp', { id: otp.id });
+}
+
+function submitLinkChatReplyByIdx(idx) {
+  var chat = (state.linkState.recentChats || [])[idx];
+  if (!chat || !chat.canReply || !chat.replyToken) {
+    showToast('Reply window expired for this message', false);
+    return;
+  }
+  var inputEl = document.getElementById('linkChatReplyInput_' + idx);
+  var text = (inputEl ? inputEl.value : ((state.linkDraft.chatReplies || {})[chat.id] || '')).trim();
+  if (!text) {
+    showToast('Type a reply first', false);
+    return;
+  }
+  if (inputEl) inputEl.value = '';
+  updateChatReplyDraft(chat.id, '');
+  sendLinkCommand('link.replyChat', { replyToken: chat.replyToken, text: text });
+}
+
+function onLinkChatReplyKeydown(ev, idx) {
+  if (ev && ev.key === 'Enter' && !ev.shiftKey) {
+    ev.preventDefault();
+    submitLinkChatReplyByIdx(idx);
+  }
+}
+
+function toggleLinkWhitelistFlag(flagName) {
+  var wl = normalizeLinkWhitelist(state.linkState.whitelist);
+  wl[flagName] = !wl[flagName];
+  sendLinkCommand('link.setWhitelist', wl);
+}
+
+function saveCustomOtpPackages() {
+  var el = document.getElementById('linkCustomOtpInput');
+  var raw = (el ? el.value : (state.linkDraft.customOtpPackages || '')).trim();
+  var parts = raw ? raw.split(/[\s,;]+/).filter(Boolean) : [];
+  var pkgRegex = /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$/;
+  var valid = [];
+  var invalid = [];
+  parts.forEach(function (p) {
+    var clean = p.trim();
+    if (!clean) return;
+    if (pkgRegex.test(clean)) {
+      if (valid.indexOf(clean) === -1 && valid.length < 10) valid.push(clean);
+    } else {
+      invalid.push(clean);
+    }
+  });
+  if (invalid.length) {
+    showToast('Invalid package name: ' + invalid[0], false);
+    return;
+  }
+  var wl = normalizeLinkWhitelist(state.linkState.whitelist);
+  wl.customOtpPackages = valid;
+  state.linkDraft.customOtpDirty = false;
+  state.linkDraft.customOtpPackages = valid.join(', ');
+  sendLinkCommand('link.setWhitelist', wl);
+  showToast('OTP packages updated', false);
+}
+
+function focusLinkChatById(chatId) {
+  if (state.activeTab !== 'link') {
+    switchTab('link');
+  } else {
+    renderCurrentView(true);
+  }
+  setTimeout(function () {
+    var chats = state.linkState.recentChats || [];
+    var idx = -1;
+    for (var i = 0; i < chats.length; i++) {
+      if (chats[i].id === chatId) { idx = i; break; }
+    }
+    var target = idx >= 0 ? document.getElementById('linkChatReplyInput_' + idx) : null;
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.focus();
+    } else {
+      var section = document.getElementById('linkChatInboxSection');
+      if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, 60);
+}
+
 function formatLinkTime(ts) {
   if (!ts) return '';
   var d = new Date(ts);
@@ -3109,6 +3343,13 @@ function renderLinkView(container) {
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Desktop chat mini-cards</span>' +
+            '<span class="settings-row-desc">Show a non-focus-stealing bottom-right preview when whitelisted chats arrive. OTP popups stay on.</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-xs mono ' + (ls.chatPopupEnabled ? 'btn-accent' : '') + '" onclick="sendLinkCommand(\'link.setChatPopupEnabled\', ' + (!ls.chatPopupEnabled) + ')">' + (ls.chatPopupEnabled ? 'ON' : 'OFF') + '</button>' +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
             '<span class="settings-row-label">This PC\'s Wi-Fi IP</span>' +
             '<span class="settings-row-desc mono">' + escapeHtml(pcIpLabel + ' (Port ' + ls.tcpPort + ')') + '</span>' +
           '</div>' +
@@ -3186,12 +3427,180 @@ function renderLinkView(container) {
       '</section>';
   }
 
+  // Phase 2: OTP Alerts & Whitelisted Chat Quick-Reply (PC / Preview)
+  var perms = ls.permissions || { smsOtpGranted: false, notifListenerEnabled: false, notifListenerConnected: false };
+  var wl = normalizeLinkWhitelist(ls.whitelist);
+  var customPkgValue = draft.customOtpDirty ? (draft.customOtpPackages || '') : (wl.customOtpPackages || []).join(', ');
+
+  var otps = Array.isArray(ls.recentOtps) ? ls.recentOtps : [];
+  var otpPanelHtml = '';
+  if (isPc) {
+    var otpRowsHtml = !otps.length
+      ? '<div class="link-standby-note">Waiting for SMS or eSender verification codes. Popups appear bottom-right and never overwrite your clipboard automatically.</div>'
+      : '<div class="link-otp-list">' + otps.map(function (o, idx) {
+          var remMin = o.expiresAt ? Math.max(1, Math.ceil((o.expiresAt - Date.now()) / 60000)) : 5;
+          var srcLabel = o.source === 'sms' ? 'SMS' : (o.appLabel || 'OTP');
+          return '<div class="link-otp-row">' +
+            '<div class="link-otp-main">' +
+              '<div class="link-feed-meta mono">' + escapeHtml(srcLabel) + (o.sender ? (' · ' + escapeHtml(o.sender)) : '') + ' · ' + formatLinkTime(o.ts) + ' · ' + remMin + 'm left</div>' +
+              '<div class="link-otp-code mono">' + escapeHtml(o.maskedCode || '••••••') + '</div>' +
+              (o.previewText ? '<div class="link-otp-preview">' + escapeHtml(o.previewText) + '</div>' : '') +
+            '</div>' +
+            '<div class="action-group">' +
+              '<button type="button" class="btn btn-xs btn-accent mono" onclick="copyLinkOtpByIdx(' + idx + ')">Copy code</button>' +
+              '<button type="button" class="btn btn-xs mono" onclick="dismissLinkOtpByIdx(' + idx + ')">Dismiss</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+
+    otpPanelHtml =
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Verification codes (OTP)</h2>' +
+          '<span class="link-device-meta mono">1-click copy · 5m memory TTL</span>' +
+        '</div>' +
+        otpRowsHtml +
+      '</section>';
+  }
+
+  var chats = Array.isArray(ls.recentChats) ? ls.recentChats : [];
+  var chatInboxHtml = '';
+  if (isPc) {
+    var chatRowsHtml = !chats.length
+      ? '<div class="empty-box mono">No whitelisted chat messages yet</div>'
+      : '<div class="link-chat-list">' + chats.map(function (c, idx) {
+          var who = c.sender || c.appLabel || 'Chat';
+          var groupSuffix = (c.conversationTitle && c.conversationTitle !== c.sender) ? (' · ' + c.conversationTitle) : '';
+          var replyDraftVal = (draft.chatReplies && draft.chatReplies[c.id]) || '';
+          var statusNote = '';
+          if (c.lastReplyStatus === 'sending') {
+            statusNote = '<div class="link-chat-status mono">Sending reply...</div>';
+          } else if (c.lastReplyStatus === 'sent') {
+            statusNote = '<div class="link-chat-status is-ok mono">Dispatched to phone: ' + escapeHtml(c.lastReplyText || '') + '</div>';
+          } else if (c.lastReplyStatus === 'failed') {
+            statusNote = '<div class="link-chat-status is-err mono">Reply failed (' + escapeHtml(c.lastReplyError || 'error') + ')</div>';
+          }
+
+          var replyControls = '';
+          if (c.canReply && c.replyToken && ls.connected) {
+            replyControls =
+              '<div class="link-chat-reply-bar">' +
+                '<input id="linkChatReplyInput_' + idx + '" class="input link-chat-input" type="text" maxlength="1000" value="' + escapeHtml(replyDraftVal) + '" placeholder="Reply via ' + escapeHtml(c.appLabel || 'phone') + '..." oninput="updateChatReplyDraft(\'' + escapeHtml(c.id).replace(/'/g, '') + '\', this.value)" onkeydown="onLinkChatReplyKeydown(event, ' + idx + ')" onblur="flushDeferredLinkRender()" />' +
+                '<button type="button" class="btn btn-xs btn-accent mono" onclick="submitLinkChatReplyByIdx(' + idx + ')">Reply</button>' +
+              '</div>';
+          } else if (c.packageName === 'com.tencent.mm') {
+            replyControls = '<div class="link-device-meta mono">Read-only preview (WeChat)</div>';
+          } else if (!c.lastReplyStatus) {
+            replyControls = '<div class="link-device-meta mono">Reply window expired</div>';
+          }
+
+          return '<div class="link-chat-row">' +
+            '<div class="link-chat-head">' +
+              '<span class="link-chat-sender">' + escapeHtml(who) + '<span class="link-chat-group">' + escapeHtml(groupSuffix) + '</span></span>' +
+              '<span class="link-feed-meta mono">' + escapeHtml(c.appLabel || 'Chat') + ' · ' + formatLinkTime(c.ts) + '</span>' +
+            '</div>' +
+            '<div class="link-chat-body">' + escapeHtml(c.text || '') + '</div>' +
+            statusNote +
+            replyControls +
+          '</div>';
+        }).join('') + '</div>';
+
+    chatInboxHtml =
+      '<section id="linkChatInboxSection" class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Whitelisted chat quick-reply</h2>' +
+          (chats.length ? '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.clearChats\')">Clear</button>' : '') +
+        '</div>' +
+        chatRowsHtml +
+      '</section>';
+  }
+
+  var smsPermText = perms.smsOtpGranted ? 'Granted' : 'Not granted';
+  var notifPermText = perms.notifListenerConnected
+    ? 'Connected'
+    : (perms.notifListenerEnabled ? 'Enabled (reconnecting)' : 'Not enabled');
+
+  var phase2WhitelistPanelHtml =
+    '<section class="panel-box">' +
+      '<div class="section-header">' +
+        '<h2 class="section-title mono">OTP &amp; chat whitelist</h2>' +
+      '</div>' +
+      '<div class="link-perm-strip">' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Phone SMS permission (Channel A)</span>' +
+            '<span class="settings-row-desc mono">' + escapeHtml(smsPermText) + '</span>' +
+          '</div>' +
+          (isAndroid
+            ? '<button type="button" class="btn btn-xs mono ' + (perms.smsOtpGranted ? '' : 'btn-accent') + '" onclick="sendLinkCommand(\'link.requestSmsPermission\', {})">' + (perms.smsOtpGranted ? 'Granted' : 'Grant SMS') + '</button>'
+            : '<span class="link-perm-state mono ' + (perms.smsOtpGranted ? 'is-ok' : '') + '">' + escapeHtml(smsPermText) + '</span>') +
+        '</div>' +
+        '<div class="settings-row">' +
+          '<div class="settings-row-info">' +
+            '<span class="settings-row-label">Phone notification access (Channel B)</span>' +
+            '<span class="settings-row-desc mono">' + escapeHtml(notifPermText) + '</span>' +
+          '</div>' +
+          (isAndroid
+            ? '<button type="button" class="btn btn-xs mono ' + (perms.notifListenerConnected ? '' : 'btn-accent') + '" onclick="sendLinkCommand(\'link.openNotificationSettings\', {})">' + (perms.notifListenerConnected ? 'Settings' : 'Enable') + '</button>'
+            : '<span class="link-perm-state mono ' + (perms.notifListenerConnected ? 'is-ok' : '') + '">' + escapeHtml(notifPermText) + '</span>') +
+        '</div>' +
+        (isAndroid && (!perms.smsOtpGranted || !perms.notifListenerEnabled)
+          ? '<div class="link-hint-note">If Android greys out Notification Access or SMS for a sideloaded APK, open <strong>App info</strong> → top-right ⋮ menu → <strong>Allow restricted settings</strong> first. <button type="button" class="btn btn-xs mono" style="margin-left:6px;" onclick="sendLinkCommand(\'link.openAppInfoSettings\', {})">App info</button></div>'
+          : '') +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div class="settings-row-info">' +
+          '<span class="settings-row-label">Local SIM SMS OTP</span>' +
+          '<span class="settings-row-desc">Extracts 4–8 digit OTPs locally on phone and shows 1-click Copy popup on PC.</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-xs mono ' + (wl.smsOtpEnabled ? 'btn-accent' : '') + '" onclick="toggleLinkWhitelistFlag(\'smsOtpEnabled\')">' + (wl.smsOtpEnabled ? 'ON' : 'OFF') + '</button>' +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div class="settings-row-info">' +
+          '<span class="settings-row-label">eSender OTP notifications</span>' +
+          '<span class="settings-row-desc">Best-effort on Android 15 (only parses if Android does not redact the notification).</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-xs mono ' + (wl.esenderOtpEnabled ? 'btn-accent' : '') + '" onclick="toggleLinkWhitelistFlag(\'esenderOtpEnabled\')">' + (wl.esenderOtpEnabled ? 'ON' : 'OFF') + '</button>' +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div class="settings-row-info">' +
+          '<span class="settings-row-label">WhatsApp quick reply</span>' +
+          '<span class="settings-row-desc">Reply directly from PC using Android standard RemoteInput.</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-xs mono ' + (wl.whatsappEnabled ? 'btn-accent' : '') + '" onclick="toggleLinkWhitelistFlag(\'whatsappEnabled\')">' + (wl.whatsappEnabled ? 'ON' : 'OFF') + '</button>' +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div class="settings-row-info">' +
+          '<span class="settings-row-label">Samsung / Google Messages</span>' +
+          '<span class="settings-row-desc">Quick reply for regular SMS conversations (OTPs route to the OTP popup instead).</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-xs mono ' + (wl.messagesEnabled ? 'btn-accent' : '') + '" onclick="toggleLinkWhitelistFlag(\'messagesEnabled\')">' + (wl.messagesEnabled ? 'ON' : 'OFF') + '</button>' +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div class="settings-row-info">' +
+          '<span class="settings-row-label">WeChat preview (read-only)</span>' +
+          '<span class="settings-row-desc">Preview incoming messages without Accessibility hooks.</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-xs mono ' + (wl.wechatPreviewEnabled ? 'btn-accent' : '') + '" onclick="toggleLinkWhitelistFlag(\'wechatPreviewEnabled\')">' + (wl.wechatPreviewEnabled ? 'ON' : 'OFF') + '</button>' +
+      '</div>' +
+      '<div class="link-custom-pkg-box">' +
+        '<label class="field-label mono" for="linkCustomOtpInput">OTP-ONLY APP PACKAGES (COMMA SEPARATED)</label>' +
+        '<div class="link-chat-reply-bar">' +
+          '<input id="linkCustomOtpInput" class="input mono" type="text" value="' + escapeHtml(customPkgValue) + '" placeholder="com.multibyte.esender, com.multibyte.esender.jiedian" oninput="updateLinkDraft(\'customOtpPackages\', this.value)" onblur="flushDeferredLinkRender()" />' +
+          '<button type="button" class="btn btn-xs mono" onclick="saveCustomOtpPackages()">Save</button>' +
+        '</div>' +
+        '<div class="link-device-meta">Non-whitelisted apps are dropped locally on Fold 8 and never sent over Wi-Fi.</div>' +
+      '</div>' +
+    '</section>';
+
   var quickClipActionHtml = isPc
     ? '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.sendCurrentClipboard\')">Push PC clipboard</button>'
     : '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pushClipboard\', {})">Send phone clipboard to PC</button>';
 
   var mainToolsColHtml =
     '<div class="link-col">' +
+      otpPanelHtml +
+      chatInboxHtml +
       '<section class="panel-box">' +
         '<div class="section-header">' +
           '<h2 class="section-title mono">Clipboard &amp; link handoff</h2>' +
@@ -3220,14 +3629,13 @@ function renderLinkView(container) {
   var pairingColHtml =
     '<div class="link-col">' +
       controlPanelHtml +
-
+      phase2WhitelistPanelHtml +
       '<section class="panel-box">' +
         '<div class="section-header">' +
           '<h2 class="section-title mono">Coming next</h2>' +
         '</div>' +
         '<div class="link-roadmap-list">' +
-          '<div><strong>Phase 2 · OTP &amp; Chat Quick-Reply:</strong> 1-click SMS / eSender OTP popup on PC and quick reply for whitelisted WhatsApp / SMS messages.</div>' +
-          '<div><strong>Phase 3 · Wi-Fi File Transfer:</strong> Fast direct file &amp; folder sharing saved to Downloads/Kuroneko.</div>' +
+          '<div><strong>Phase 3 · Wi-Fi File Transfer:</strong> Direct encrypted file &amp; folder sharing saved to Downloads/Kuroneko.</div>' +
         '</div>' +
       '</section>' +
     '</div>';
@@ -3334,6 +3742,10 @@ function initDesktopBridge() {
           if (state.activeTab === 'settings') renderCurrentView();
         } else if (data && data.type === 'linkState') {
           applyIncomingLinkState(data);
+        } else if (data && data.type === 'linkOtpCopied') {
+          showToast(data.ok ? 'OTP copied to PC clipboard (sync excluded)' : 'OTP expired', false);
+        } else if (data && data.type === 'linkFocusChat') {
+          focusLinkChatById(data.chatId || '');
         }
       });
       sendDesktopCmd('getState');
