@@ -447,6 +447,9 @@ const state = {
   },
   linkCountdownTimer: null,
   linkPreviewMode: false,
+  linkDraft: { host: '', port: '', code: '', composer: '' },
+  lastLinkRenderSig: '',
+  linkRenderDeferred: false,
 
   // Settings: Briefs Preferences, RSS Feeds, Ideas Queue & PC Desktop Tray State
   preferences: [],
@@ -2587,8 +2590,64 @@ function sendDesktopCmd(cmd, value) {
   } catch (e) {}
 }
 
+function getLinkRenderSignature(ls) {
+  if (!ls) return '';
+  var peers = (ls.discoveredPeers || []).map(function (p) {
+    return [p.deviceId || '', p.deviceName || '', p.host || '', p.tcpPort || 47822, Boolean(p.pairingOpen)];
+  });
+  return JSON.stringify({
+    hostRole: ls.hostRole,
+    serviceRunning: ls.serviceRunning,
+    paired: ls.paired,
+    connected: ls.connected,
+    peerName: ls.peerName,
+    peerIp: ls.peerIp,
+    localIp: ls.localIp,
+    tcpPort: ls.tcpPort,
+    batteryPct: ls.batteryPct,
+    isCharging: ls.isCharging,
+    isRinging: ls.isRinging,
+    dndWarning: ls.dndWarning,
+    autoClipboardPcToPhone: ls.autoClipboardPcToPhone,
+    pairing: ls.pairing ? {
+      active: ls.pairing.active,
+      code: ls.pairing.code,
+      attemptsRemaining: ls.pairing.attemptsRemaining
+    } : null,
+    peers: peers,
+    recentActivity: ls.recentActivity,
+    lastError: ls.lastError
+  });
+}
+
+function isEditingLinkForm() {
+  var el = document.activeElement;
+  if (!el) return false;
+  var tag = el.tagName;
+  if (tag !== 'INPUT' && tag !== 'TEXTAREA') return false;
+  var container = document.getElementById('viewContainer');
+  return Boolean(container && container.contains(el));
+}
+
+function updateLinkDraft(field, value) {
+  if (!state.linkDraft) state.linkDraft = { host: '', port: '', code: '', composer: '' };
+  state.linkDraft[field] = String(value == null ? '' : value);
+}
+
+function flushDeferredLinkRender() {
+  if (!state.linkRenderDeferred || state.activeTab !== 'link') return;
+  setTimeout(function () {
+    if (!state.linkRenderDeferred || state.activeTab !== 'link' || isEditingLinkForm()) return;
+    state.linkRenderDeferred = false;
+    state.lastLinkRenderSig = getLinkRenderSignature(state.linkState);
+    renderCurrentView();
+  }, 80);
+}
+
 function applyIncomingLinkState(raw) {
   if (!raw || typeof raw !== 'object') return;
+  var wasConnected = Boolean(state.linkState && state.linkState.connected);
+  var wasPaired = Boolean(state.linkState && state.linkState.paired);
   state.linkPreviewMode = false;
   state.linkState = {
     hostRole: raw.hostRole || (isDesktopTray() ? 'pc' : (isAndroidShell() ? 'android' : 'preview')),
@@ -2614,9 +2673,23 @@ function applyIncomingLinkState(raw) {
     recentActivity: Array.isArray(raw.recentActivity) ? raw.recentActivity : [],
     lastError: String(raw.lastError || '')
   };
+  if (state.linkState.connected && !wasConnected && state.linkDraft) {
+    state.linkDraft.code = '';
+  }
   syncLinkPairingCountdown();
   renderLinkBadges();
-  if (state.activeTab === 'link') renderCurrentView();
+  if (state.activeTab === 'link') {
+    var nextSig = getLinkRenderSignature(state.linkState);
+    if (nextSig === state.lastLinkRenderSig) return;
+    var connectionFlipped = (wasConnected !== state.linkState.connected) || (wasPaired !== state.linkState.paired);
+    if (isEditingLinkForm() && !connectionFlipped) {
+      state.linkRenderDeferred = true;
+      return;
+    }
+    state.linkRenderDeferred = false;
+    state.lastLinkRenderSig = nextSig;
+    renderCurrentView();
+  }
 }
 
 function initPreviewLinkState() {
@@ -2838,6 +2911,7 @@ function submitLinkClipboardText() {
     sendLinkCommand('link.sendClipboardText', val);
   }
   if (el) el.value = '';
+  updateLinkDraft('composer', '');
 }
 
 function submitLinkOpenUrl() {
@@ -2853,28 +2927,35 @@ function submitLinkOpenUrl() {
     sendLinkCommand('link.sendUrl', val);
   }
   if (el) el.value = '';
+  updateLinkDraft('composer', '');
 }
 
 function submitAndroidPair() {
   var hostEl = document.getElementById('linkAndroidHost');
   var portEl = document.getElementById('linkAndroidPort');
   var codeEl = document.getElementById('linkAndroidCode');
-  var host = hostEl ? hostEl.value.trim() : '';
-  var port = portEl ? (Number(portEl.value) || 47822) : 47822;
-  var code = codeEl ? codeEl.value.trim() : '';
+  var host = (hostEl ? hostEl.value : (state.linkDraft.host || '')).trim();
+  var port = Number(portEl ? portEl.value : (state.linkDraft.port || 47822)) || 47822;
+  var code = (codeEl ? codeEl.value : (state.linkDraft.code || '')).trim();
   if (!host || !/^\d{6}$/.test(code)) {
     showToast('Enter PC LAN IP and the 6-digit pairing code', false);
     return;
   }
+  updateLinkDraft('host', host);
+  updateLinkDraft('port', String(port));
+  updateLinkDraft('code', code);
   sendLinkCommand('link.pair', { host: host, port: port, code: code });
   showToast('Pairing with ' + host + '...', false);
 }
 
 function selectDiscoveredPeer(host, port) {
+  var portStr = String(port || 47822);
+  updateLinkDraft('host', host);
+  updateLinkDraft('port', portStr);
   var hostEl = document.getElementById('linkAndroidHost');
   var portEl = document.getElementById('linkAndroidPort');
   if (hostEl) hostEl.value = host;
-  if (portEl) portEl.value = String(port || 47822);
+  if (portEl) portEl.value = portStr;
   var codeEl = document.getElementById('linkAndroidCode');
   if (codeEl) codeEl.focus();
 }
@@ -2897,14 +2978,16 @@ function formatLinkTime(ts) {
 
 function renderLinkView(container) {
   var ls = state.linkState;
+  state.lastLinkRenderSig = getLinkRenderSignature(ls);
+  var draft = state.linkDraft || { host: '', port: '', code: '', composer: '' };
   var isAndroid = ls.hostRole === 'android' || isAndroidShell();
   var isPc = !isAndroid;
-  var peerTitle = ls.paired ? (ls.peerName || (isAndroid ? 'Windows PC' : 'Galaxy Z Fold 8')) : 'No paired device';
+  var peerTitle = ls.paired ? (ls.peerName || (isAndroid ? 'Windows PC' : 'Galaxy Z Fold 8')) : 'Not paired yet';
   var statusLine = ls.connected
-    ? ('Connected over LAN · ' + (ls.peerIp || 'local') + ':' + ls.tcpPort)
+    ? ('Connected on local Wi-Fi · ' + (ls.peerIp || 'local') + ':' + ls.tcpPort)
     : (ls.paired
-        ? ('Paired · Waiting on same Wi-Fi' + (ls.localIp ? (' · PC IP ' + ls.localIp + ':' + ls.tcpPort) : ''))
-        : ('Same-LAN Wi-Fi direct only' + (ls.localIp ? (' · PC IP ' + ls.localIp + ':' + ls.tcpPort) : '')));
+        ? ('Paired · Waiting for same Wi-Fi' + (ls.localIp ? (' · PC IP ' + ls.localIp) : ''))
+        : ('Same Wi-Fi required' + (ls.localIp ? (' · This PC IP: ' + ls.localIp) : '')));
 
   var batteryHtml = typeof ls.batteryPct === 'number'
     ? '<div class="link-battery-readout mono">' +
@@ -2931,7 +3014,7 @@ function renderLinkView(container) {
     : '';
 
   var previewNoteHtml = state.linkPreviewMode
-    ? '<div class="link-hint-note">Browser preview mode is active. Open Kuroneko System inside the Windows Tray app or Galaxy Z Fold 8 app for live encrypted LAN sync.</div>'
+    ? '<div class="link-hint-note">You are viewing this in a web browser. To link your devices, open the installed <strong>Windows Tray app</strong> on PC and the <strong>Kuroneko Android app</strong> on Fold 8.</div>'
     : '';
 
   // Activity feed
@@ -2959,15 +3042,24 @@ function renderLinkView(container) {
         '</div>';
       }).join('') + '</div>';
 
-  // Right column: Host-specific pairing & connection controls
+  // Host-specific pairing & connection controls
   var controlPanelHtml = '';
   if (isPc) {
+    var pcIpLabel = ls.localIp || 'detecting...';
+    var pcStepsHtml = !ls.paired
+      ? '<ol class="link-steps">' +
+          '<li>Connect PC and Fold 8 to the <strong>same Wi-Fi</strong>.</li>' +
+          '<li>On Fold 8, open the <strong>Kuroneko Android app</strong> (not Chrome) → <strong>LINK</strong> → tap <strong>Scan LAN</strong> (or type PC IP <code class="mono">' + escapeHtml(pcIpLabel) + '</code>).</li>' +
+          '<li>Click <strong>Start pairing</strong> below, then type the 6-digit code on Fold 8 and tap <strong>Pair with PC</strong>.</li>' +
+        '</ol>'
+      : '';
+
     var pairingHtml = '';
     if (ls.pairing && ls.pairing.active) {
       var remSec = Math.max(0, Math.ceil((ls.pairing.expiresAt - Date.now()) / 1000));
       pairingHtml =
         '<div class="link-pairing-box">' +
-          '<div class="link-code-meta mono">Enter this code on Galaxy Z Fold 8</div>' +
+          '<div class="link-code-meta mono">Type this 6-digit code on Fold 8 (PC IP: ' + escapeHtml(pcIpLabel) + ')</div>' +
           '<div class="link-code-display mono">' + escapeHtml(ls.pairing.code) + '</div>' +
           '<div class="link-code-meta mono">' +
             '<span id="linkPairingTimer">' + remSec + 's remaining</span> · ' +
@@ -2981,30 +3073,31 @@ function renderLinkView(container) {
       pairingHtml =
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
-            '<span class="settings-row-label">6-digit encrypted pairing</span>' +
-            '<span class="settings-row-desc">Generates a 30-second one-time code with ECDH P-256 verification and DPAPI key storage.</span>' +
+            '<span class="settings-row-label">' + (ls.paired ? 'Re-pair phone' : 'Get 6-digit pairing code') + '</span>' +
+            '<span class="settings-row-desc">' + (ls.paired ? 'Generate a new one-time code if you want to re-link Fold 8.' : 'Click when your phone is ready on the LINK tab.') + '</span>' +
           '</div>' +
-          '<button type="button" class="btn btn-sm btn-accent mono" onclick="sendLinkCommand(\'link.startPairing\')">' + (ls.paired ? 'Re-pair device' : 'Start pairing') + '</button>' +
+          '<button type="button" class="btn btn-sm btn-accent mono" onclick="sendLinkCommand(\'link.startPairing\')">' + (ls.paired ? 'Re-pair' : 'Start pairing') + '</button>' +
         '</div>';
     }
 
     controlPanelHtml =
       '<section class="panel-box">' +
         '<div class="section-header">' +
-          '<h2 class="section-title mono">Pairing &amp; sync settings</h2>' +
+          '<h2 class="section-title mono">' + (ls.paired ? 'Pairing &amp; sync settings' : 'How to pair with Fold 8') + '</h2>' +
         '</div>' +
+        pcStepsHtml +
         pairingHtml +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
             '<span class="settings-row-label">Auto-sync PC clipboard to Fold 8</span>' +
-            '<span class="settings-row-desc">Sends copied text and images up to 10 MB automatically in the background over encrypted TCP.</span>' +
+            '<span class="settings-row-desc">Automatically sends text &amp; screenshots you copy on PC (up to 10 MB) to your phone.</span>' +
           '</div>' +
           '<button type="button" class="btn btn-xs mono ' + (ls.autoClipboardPcToPhone ? 'btn-accent' : '') + '" onclick="sendLinkCommand(\'link.setAutoClipboard\', ' + (!ls.autoClipboardPcToPhone) + ')">' + (ls.autoClipboardPcToPhone ? 'ON' : 'OFF') + '</button>' +
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
-            '<span class="settings-row-label">PC LAN endpoint</span>' +
-            '<span class="settings-row-desc mono">' + escapeHtml((ls.localIp || 'Detecting...') + ':' + ls.tcpPort) + '</span>' +
+            '<span class="settings-row-label">This PC\'s Wi-Fi IP</span>' +
+            '<span class="settings-row-desc mono">' + escapeHtml(pcIpLabel + ' (Port ' + ls.tcpPort + ')') + '</span>' +
           '</div>' +
           (ls.paired
             ? '<button type="button" class="btn btn-xs btn-danger mono" onclick="sendLinkCommand(\'link.unpair\')">Unpair</button>'
@@ -3012,38 +3105,49 @@ function renderLinkView(container) {
         '</div>' +
       '</section>';
   } else {
+    var autoHost = draft.host || ls.peerIp || (ls.discoveredPeers.length === 1 ? (ls.discoveredPeers[0].host || '') : '');
+    var autoPort = draft.port || String(ls.tcpPort || (ls.discoveredPeers.length === 1 ? (ls.discoveredPeers[0].tcpPort || 47822) : 47822));
+    var phoneStepsHtml = !ls.paired
+      ? '<ol class="link-steps">' +
+          '<li>Make sure Fold 8 and Windows PC are on the <strong>same Wi-Fi</strong>.</li>' +
+          '<li>Tap <strong>Scan LAN</strong> below and tap <strong>Use</strong> on your PC (or type your PC\'s IP manually).</li>' +
+          '<li>On your PC app, open <strong>LINK</strong> → click <strong>Start pairing</strong>, type the 6-digit code below, and tap <strong>Pair with PC</strong>.</li>' +
+        '</ol>'
+      : '';
+
     var peersHtml = ls.discoveredPeers.length
       ? '<div class="link-peer-list">' + ls.discoveredPeers.map(function (p) {
           var jsHost = String(p.host || '').replace(/'/g, "\\'");
           return '<div class="link-peer-row">' +
             '<div class="settings-row-info">' +
-              '<span class="settings-row-label">' + escapeHtml(p.deviceName || 'PC') + '</span>' +
-              '<span class="settings-row-desc mono">' + escapeHtml(p.host + ':' + p.tcpPort) + (p.pairingOpen ? ' · Pairing open' : '') + '</span>' +
+              '<span class="settings-row-label">' + escapeHtml(p.deviceName || 'Windows PC') + '</span>' +
+              '<span class="settings-row-desc mono">' + escapeHtml(p.host + ':' + p.tcpPort) + (p.pairingOpen ? ' · Ready to pair' : '') + '</span>' +
             '</div>' +
             '<button type="button" class="btn btn-xs btn-soft mono" onclick="selectDiscoveredPeer(\'' + jsHost + '\', ' + (Number(p.tcpPort) || 47822) + ')">Use</button>' +
           '</div>';
         }).join('') + '</div>'
-      : '<div class="link-device-meta">No PC discovered yet. Tap Scan LAN or enter your PC IP below.</div>';
+      : '<div class="link-device-meta">No PC found yet. Tap <strong>Scan LAN</strong> or type your PC IP from the desktop app below.</div>';
 
     controlPanelHtml =
       '<section class="panel-box">' +
         '<div class="section-header">' +
-          '<h2 class="section-title mono">Connect to PC</h2>' +
+          '<h2 class="section-title mono">' + (ls.paired ? 'PC connection' : 'How to pair with PC') + '</h2>' +
           '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.discover\', {})">Scan LAN</button>' +
         '</div>' +
+        phoneStepsHtml +
         peersHtml +
         '<div class="form-grid" style="margin-top:10px;">' +
           '<div class="form-field">' +
-            '<label class="field-label mono" for="linkAndroidHost">PC LAN IP</label>' +
-            '<input id="linkAndroidHost" class="input mono" type="text" value="' + escapeHtml(ls.peerIp || '') + '" placeholder="192.168.1.10" />' +
+            '<label class="field-label mono" for="linkAndroidHost">1. PC IP ADDRESS</label>' +
+            '<input id="linkAndroidHost" class="input mono" type="text" value="' + escapeHtml(autoHost) + '" placeholder="e.g. 192.168.1.10" oninput="updateLinkDraft(\'host\', this.value)" onblur="flushDeferredLinkRender()" />' +
           '</div>' +
           '<div class="form-field">' +
-            '<label class="field-label mono" for="linkAndroidPort">Port</label>' +
-            '<input id="linkAndroidPort" class="input mono" type="number" value="' + escapeHtml(ls.tcpPort || 47822) + '" />' +
+            '<label class="field-label mono" for="linkAndroidPort">PORT (DEFAULT 47822)</label>' +
+            '<input id="linkAndroidPort" class="input mono" type="number" value="' + escapeHtml(autoPort) + '" oninput="updateLinkDraft(\'port\', this.value)" onblur="flushDeferredLinkRender()" />' +
           '</div>' +
           '<div class="form-field full">' +
-            '<label class="field-label mono" for="linkAndroidCode">6-digit code from PC</label>' +
-            '<input id="linkAndroidCode" class="input mono" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />' +
+            '<label class="field-label mono" for="linkAndroidCode">2. 6-DIGIT CODE FROM PC</label>' +
+            '<input id="linkAndroidCode" class="input mono" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6" value="' + escapeHtml(draft.code || '') + '" placeholder="Enter 6-digit code shown on PC" oninput="updateLinkDraft(\'code\', this.value)" onblur="flushDeferredLinkRender()" />' +
           '</div>' +
         '</div>' +
         '<div class="action-group" style="margin-top:10px;justify-content:space-between;">' +
@@ -3054,15 +3158,15 @@ function renderLinkView(container) {
         '</div>' +
         '<div class="settings-row" style="margin-top:12px;">' +
           '<div class="settings-row-info">' +
-            '<span class="settings-row-label">LAN background service</span>' +
-            '<span class="settings-row-desc">Uses Android 15 connectedDevice foreground service with quick clipboard push.</span>' +
+            '<span class="settings-row-label">Keep Link running in background</span>' +
+            '<span class="settings-row-desc">Keeps Wi-Fi connection alive and adds a quick "Send clipboard" button in the notification shade.</span>' +
           '</div>' +
           '<button type="button" class="btn btn-xs mono ' + (ls.serviceRunning ? 'btn-accent' : '') + '" onclick="sendLinkCommand(\'link.setServiceEnabled\', { enabled: ' + (!ls.serviceRunning) + ' })">' + (ls.serviceRunning ? 'ON' : 'OFF') + '</button>' +
         '</div>' +
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
-            '<span class="settings-row-label">Samsung One UI battery tip</span>' +
-            '<span class="settings-row-desc">Set Kuroneko System battery usage to Unrestricted so Wi-Fi link stays active.</span>' +
+            '<span class="settings-row-label">Samsung battery setting</span>' +
+            '<span class="settings-row-desc">Set battery usage to Unrestricted so One UI doesn\'t pause the Wi-Fi link.</span>' +
           '</div>' +
           '<button type="button" class="btn btn-xs mono" onclick="sendLinkCommand(\'link.openBatterySettings\', {})">Battery settings</button>' +
         '</div>' +
@@ -3070,8 +3174,50 @@ function renderLinkView(container) {
   }
 
   var quickClipActionHtml = isPc
-    ? '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.sendCurrentClipboard\')">Push PC clipboard (text or image)</button>'
-    : '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pushClipboard\', {})">Push phone clipboard to PC</button>';
+    ? '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.sendCurrentClipboard\')">Push PC clipboard</button>'
+    : '<button type="button" class="btn btn-sm btn-soft mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="sendLinkCommand(\'link.pushClipboard\', {})">Send phone clipboard to PC</button>';
+
+  var mainToolsColHtml =
+    '<div class="link-col">' +
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Clipboard &amp; link handoff</h2>' +
+          quickClipActionHtml +
+        '</div>' +
+        '<div class="link-composer">' +
+          '<textarea id="linkComposerInput" class="link-textarea" placeholder="Paste text, a URL, or a map link to send over Wi-Fi..." oninput="updateLinkDraft(\'composer\', this.value)" onblur="flushDeferredLinkRender()">' + escapeHtml(draft.composer || '') + '</textarea>' +
+          '<div class="link-actions-bar">' +
+            '<span class="link-device-meta">Direct encrypted transfer over local Wi-Fi</span>' +
+            '<div class="action-group">' +
+              '<button type="button" class="btn btn-sm mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkOpenUrl()">Open link on ' + (isAndroid ? 'PC' : 'Fold 8') + '</button>' +
+              '<button type="button" class="btn btn-sm btn-accent mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkClipboardText()">Send text</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Recent handoff activity</h2>' +
+        '</div>' +
+        feedHtml +
+      '</section>' +
+    '</div>';
+
+  var pairingColHtml =
+    '<div class="link-col">' +
+      controlPanelHtml +
+
+      '<section class="panel-box">' +
+        '<div class="section-header">' +
+          '<h2 class="section-title mono">Coming next</h2>' +
+        '</div>' +
+        '<div class="link-roadmap-list">' +
+          '<div><strong>Phase 2 · OTP &amp; Chat Quick-Reply:</strong> 1-click SMS / eSender OTP popup on PC and quick reply for whitelisted WhatsApp / SMS messages.</div>' +
+          '<div><strong>Phase 3 · Wi-Fi File Transfer:</strong> Fast direct file &amp; folder sharing saved to Downloads/Kuroneko.</div>' +
+        '</div>' +
+      '</section>' +
+    '</div>';
 
   container.innerHTML =
     '<div class="link-workspace">' +
@@ -3094,45 +3240,7 @@ function renderLinkView(container) {
       '</section>' +
 
       '<div class="link-grid">' +
-        '<div class="link-col">' +
-          '<section class="panel-box">' +
-            '<div class="section-header">' +
-              '<h2 class="section-title mono">Clipboard &amp; link handoff</h2>' +
-              quickClipActionHtml +
-            '</div>' +
-            '<div class="link-composer">' +
-              '<textarea id="linkComposerInput" class="link-textarea" placeholder="Paste text, a URL, or a map link to hand off over LAN..."></textarea>' +
-              '<div class="link-actions-bar">' +
-                '<span class="link-device-meta">End-to-end AES-256-GCM over local Wi-Fi</span>' +
-                '<div class="action-group">' +
-                  '<button type="button" class="btn btn-sm mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkOpenUrl()">Open link on ' + (isAndroid ? 'PC' : 'Fold 8') + '</button>' +
-                  '<button type="button" class="btn btn-sm btn-accent mono" ' + (ls.connected ? '' : 'disabled') + ' onclick="submitLinkClipboardText()">Send text</button>' +
-                '</div>' +
-              '</div>' +
-            '</div>' +
-          '</section>' +
-
-          '<section class="panel-box">' +
-            '<div class="section-header">' +
-              '<h2 class="section-title mono">Recent handoff activity</h2>' +
-            '</div>' +
-            feedHtml +
-          '</section>' +
-        '</div>' +
-
-        '<div class="link-col">' +
-          controlPanelHtml +
-
-          '<section class="panel-box">' +
-            '<div class="section-header">' +
-              '<h2 class="section-title mono">Upcoming Link modules</h2>' +
-            '</div>' +
-            '<div class="link-roadmap-list">' +
-              '<div><strong>Phase 2 · OTP &amp; Chat Quick-Reply:</strong> Dual-channel SMS + eSender OTP copy popup (never auto-overwrites clipboard) and whitelisted WhatsApp / SMS / WeChat cards.</div>' +
-              '<div><strong>Phase 3 · LAN File Transfer:</strong> Bidirectional file and folder streaming with SHA-256 verification saved to Downloads/Kuroneko.</div>' +
-            '</div>' +
-          '</section>' +
-        '</div>' +
+        (ls.paired ? (mainToolsColHtml + pairingColHtml) : (pairingColHtml + mainToolsColHtml)) +
       '</div>' +
     '</div>';
 }
