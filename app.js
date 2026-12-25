@@ -462,9 +462,9 @@ const state = {
     topMost: true,
     autoStart: false,
     hotkey: 'Alt+Q',
-    hotkeyActive: true,
-    availableHotkeys: ['Alt+Q', 'Alt+Space', 'Alt+B', 'Ctrl+Alt+B', 'Ctrl+Shift+A']
-  }
+    hotkeyActive: true
+  },
+  hotkeyRecording: false
 };
 
 // ==========================================
@@ -775,6 +775,9 @@ const mockStore = (function buildMock() {
 // 6. NAVIGATION & DATA LOADERS
 // ==========================================
 function switchTab(tab) {
+  if (state.hotkeyRecording && tab !== 'settings') {
+    stopHotkeyRecording(true);
+  }
   state.activeTab = tab;
   ['overview', 'alerts', 'inbox', 'briefs', 'schedule', 'link'].forEach(function (t) {
     var el = document.getElementById('nav' + t.charAt(0).toUpperCase() + t.slice(1));
@@ -3196,8 +3199,7 @@ function initDesktopBridge() {
             topMost: Boolean(data.topMost),
             autoStart: Boolean(data.autoStart),
             hotkey: data.hotkey || 'Alt+Q',
-            hotkeyActive: data.hotkeyActive !== false,
-            availableHotkeys: Array.isArray(data.availableHotkeys) ? data.availableHotkeys : state.desktopState.availableHotkeys
+            hotkeyActive: data.hotkeyActive !== false
           };
           if (data.error) showToast(data.error, false);
           if (state.activeTab === 'settings') renderCurrentView();
@@ -3506,6 +3508,125 @@ function copyDevicePairingLink() {
   }
 }
 
+function mapKeyboardCodeToHotkeyName(code) {
+  if (!code) return '';
+  if (/^Key([A-Z])$/.test(code)) return code.slice(3);
+  if (/^Digit([0-9])$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  if (/^Numpad([0-9])$/.test(code)) return 'Num' + code.slice(6);
+  var map = {
+    Space: 'Space',
+    Tab: 'Tab',
+    Enter: 'Enter',
+    Backspace: 'Backspace',
+    Insert: 'Insert',
+    Delete: 'Delete',
+    Home: 'Home',
+    End: 'End',
+    PageUp: 'PageUp',
+    PageDown: 'PageDown',
+    ArrowUp: 'Up',
+    ArrowDown: 'Down',
+    ArrowLeft: 'Left',
+    ArrowRight: 'Right',
+    Backquote: '`',
+    Minus: '-',
+    Equal: '=',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Backslash: '\\',
+    Semicolon: ';',
+    Quote: '\'',
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+    NumpadAdd: 'Num+',
+    NumpadSubtract: 'Num-',
+    NumpadMultiply: 'Num*',
+    NumpadDivide: 'Num/',
+    NumpadDecimal: 'Num.'
+  };
+  return map[code] || '';
+}
+
+function onHotkeyRecordBlur() {
+  if (state.hotkeyRecording) {
+    stopHotkeyRecording(true);
+  }
+}
+
+function onHotkeyRecordKeydown(ev) {
+  if (!state.hotkeyRecording) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+
+  if (ev.code === 'Escape' && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
+    stopHotkeyRecording(true);
+    showToast('Hotkey recording cancelled', false);
+    return;
+  }
+
+  // Ignore pure modifier presses until a main key is pressed
+  if (
+    ev.code === 'ControlLeft' || ev.code === 'ControlRight' ||
+    ev.code === 'AltLeft' || ev.code === 'AltRight' ||
+    ev.code === 'ShiftLeft' || ev.code === 'ShiftRight' ||
+    ev.code === 'MetaLeft' || ev.code === 'MetaRight'
+  ) {
+    return;
+  }
+
+  var mainKey = mapKeyboardCodeToHotkeyName(ev.code);
+  if (!mainKey) {
+    showToast('Unsupported key — try A–Z, 0–9, F1–F12, Space, arrows, or punctuation', false);
+    return;
+  }
+
+  var isFunctionKey = /^F([1-9]|1[0-2])$/.test(mainKey);
+  var hasModifier = ev.ctrlKey || ev.altKey || ev.shiftKey || ev.metaKey;
+  if (!isFunctionKey && !hasModifier) {
+    showToast('Include Ctrl, Alt, Shift, or Win (or press F1–F12)', false);
+    return;
+  }
+
+  if (ev.altKey && !ev.ctrlKey && !ev.shiftKey && !ev.metaKey && (mainKey === 'F4' || mainKey === 'Tab')) {
+    showToast('System shortcut reserved — try another combo', false);
+    return;
+  }
+
+  var parts = [];
+  if (ev.ctrlKey) parts.push('Ctrl');
+  if (ev.altKey) parts.push('Alt');
+  if (ev.shiftKey) parts.push('Shift');
+  if (ev.metaKey) parts.push('Win');
+  parts.push(mainKey);
+  var combo = parts.join('+');
+
+  stopHotkeyRecording(false);
+  sendDesktopCmd('setHotkey', combo);
+}
+
+function startHotkeyRecording() {
+  if (!isDesktopTray()) return;
+  if (state.hotkeyRecording) return;
+  state.hotkeyRecording = true;
+  sendDesktopCmd('setHotkeyRecording', true);
+  window.addEventListener('keydown', onHotkeyRecordKeydown, true);
+  window.addEventListener('blur', onHotkeyRecordBlur);
+  if (state.activeTab === 'settings') renderCurrentView();
+}
+
+function stopHotkeyRecording(resumePrevious) {
+  if (!state.hotkeyRecording) return;
+  state.hotkeyRecording = false;
+  window.removeEventListener('keydown', onHotkeyRecordKeydown, true);
+  window.removeEventListener('blur', onHotkeyRecordBlur);
+  if (resumePrevious) {
+    sendDesktopCmd('setHotkeyRecording', false);
+  }
+  if (state.activeTab === 'settings') renderCurrentView();
+}
+
 function renderSettingsView(container) {
   var c = getConnConfig();
   var connected = Boolean(c.apiUrl && c.apiToken);
@@ -3513,10 +3634,18 @@ function renderSettingsView(container) {
 
   var desktopSectionHtml = '';
   if (isDesktopTray()) {
-    var hotkeyBtns = (ds.availableHotkeys || ['Alt+Q']).map(function (hk) {
-      var active = ds.hotkey === hk;
-      return '<button type="button" class="btn btn-xs mono ' + (active ? 'btn-accent' : '') + '" onclick="sendDesktopCmd(\'setHotkey\', \'' + escapeHtml(hk) + '\')">' + escapeHtml(hk) + '</button>';
-    }).join('');
+    var hotkeyControlHtml = state.hotkeyRecording
+      ? '<div class="hotkey-recorder">' +
+          '<span class="hotkey-kbd is-recording mono">PRESS KEYS...</span>' +
+          '<button type="button" class="btn btn-xs mono" onclick="stopHotkeyRecording(true)">CANCEL</button>' +
+        '</div>'
+      : '<div class="hotkey-recorder">' +
+          '<span class="hotkey-kbd mono ' + (ds.hotkeyActive ? '' : 'is-error') + '">' + escapeHtml(ds.hotkey || 'Alt+Q') + '</span>' +
+          '<button type="button" class="btn btn-xs btn-accent mono" onclick="startHotkeyRecording()">RECORD</button>' +
+          (ds.hotkey && ds.hotkey !== 'Alt+Q'
+            ? '<button type="button" class="btn btn-xs mono" onclick="sendDesktopCmd(\'setHotkey\', \'Alt+Q\')">RESET</button>'
+            : '') +
+        '</div>';
 
     desktopSectionHtml =
       '<section class="panel-box">' +
@@ -3565,9 +3694,15 @@ function renderSettingsView(container) {
         '<div class="settings-row">' +
           '<div class="settings-row-info">' +
             '<span class="settings-row-label">Global Toggle Hotkey</span>' +
-            '<span class="settings-row-desc">' + (ds.hotkeyActive ? 'Active: press ' + escapeHtml(ds.hotkey) + ' from anywhere.' : 'Selected hotkey conflicted with another app — pick another.') + '</span>' +
+            '<span class="settings-row-desc">' +
+              (state.hotkeyRecording
+                ? 'Press your desired key combo (Ctrl/Alt/Shift/Win + key, or F1–F12). Press Esc to cancel.'
+                : (ds.hotkeyActive
+                    ? 'Active: press ' + escapeHtml(ds.hotkey) + ' from anywhere. Click RECORD to set any custom shortcut.'
+                    : 'Current hotkey conflicted with another app — click RECORD to choose another.')) +
+            '</span>' +
           '</div>' +
-          '<div class="hotkey-group">' + hotkeyBtns + '</div>' +
+          hotkeyControlHtml +
         '</div>' +
       '</section>';
   }
